@@ -1,0 +1,10 @@
+*.exe
+*.zip
+*.mp3
+Music/
+party.json*
+test-state.json*
+dist/
+*.bak
+*.tmp
+
