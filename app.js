@@ -1,6 +1,7 @@
 const $=s=>document.querySelector(s),root=$('#root');
-const titles={quiz:'Эрудиция',join:'Шлакоблокунь',retro:'Назад в 2007',movie:'Кино вкратце',truth:'Правда или бред',hot:'Взрослые 18+',box:'Чёрный ящик',blitz:'Блиц',music:'Музыкальный тур',poll:'Большинство',number:'Ближе всех',act:'Пантомима',fortune:'Фортуна',final:'Ва-банк'};
+const titles={quiz:'Эрудиция',join:'Шлакоблокунь',retro:'Назад в 2007',movie:'Кино по деталям',truth:'Правда или бред',hot:'Взрослые 18+',box:'Чёрный ящик',blitz:'Блиц',music:'Музыкальный тур',poll:'Большинство',number:'Ближе всех',act:'Пантомима',fortune:'Фортуна',final:'Ва-банк'};
 const esc=s=>String(s??'').replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let speed=true;
 let tvKey=location.hash.slice(1)||sessionStorage.getItem('tv')||'';
 if(location.hash){sessionStorage.setItem('tv',tvKey);history.replaceState(null,'','/')}
 let token=tvKey||localStorage.getItem('player')||'',S,stamp='',finish=0,net=0,team=0,sound=true,audioCtx,music,lock=false,feedback,lastRound='',seq=0;
@@ -18,7 +19,7 @@ async function request(op='state',v='',extra={}){
  const n=++seq;
  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),4500);
  try{
-  let res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,v:String(v),token,round:S?.round||'',bet:'0',...extra}),signal:ctrl.signal});
+  let res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,v:String(v),token,round:S?.round||'',speed:speed?'on':'off',bet:'0',...extra}),signal:ctrl.signal});
   let s=await res.json();if(n!==seq)return;
   if(s.error){toast(s.error);return}
   if(s.token){token=s.token;localStorage.setItem('player',token);stamp='';return}
@@ -39,9 +40,18 @@ async function request(op='state',v='',extra={}){
  finally{clearTimeout(timeout);if(action){lock=false;setTimeout(()=>request(),60)}}
 }
 function playTrack(){
- if(music)music.pause();music=new Audio('/audio?r='+encodeURIComponent(S.round));
- music.addEventListener('loadedmetadata',()=>{if(music&&music.duration>55)music.currentTime=Math.min(40,music.duration*.24)});
- music.play().catch(()=>toast('Нажми «Включить трек» на табло'))
+ if(music)music.pause();
+ const current=music=new Audio('/audio?r='+encodeURIComponent(S.round));
+ current.preload='auto';
+ current.addEventListener('error',()=>toast('Не удалось открыть MP3. Нажми «Подсказка»'));
+ current.addEventListener('loadedmetadata',()=>{
+  if(current!==music||!sound||S.paused)return;
+  let start=Number.isFinite(current.duration)?Math.min(50,Math.max(0,Math.min(current.duration-9,current.duration*.29))):0;
+  current.currentTime=start;
+  current.addEventListener('playing',()=>setTimeout(()=>current.pause(),8000),{once:true});
+  current.addEventListener('timeupdate',()=>{if(current.currentTime>=start+8)current.pause()});
+  current.play().catch(()=>toast('Нажми «Включить трек» на табло'))
+ },{once:true});
 }
 function artwork(){
  const c=$('#art'),x=c.getContext('2d');x.scale(2,2);
@@ -78,7 +88,7 @@ function teams(){
 }
 function lobby(){
  if(S.tv)return '<div class="hero"><div class="poster"><div class="kicker">Новогоднее шоу &nbsp; ✦ &nbsp; 2027</div><h1>ОЛИВЬЕ<span>на</span><em>МИЛЛИОН</em></h1><canvas id="art" width="840" height="800"></canvas><div class="cap">3 команды<br>6 игроков</div></div>'+joinPanel()+'</div>'+teams()+'<p style="margin-top:.7rem">Музыка · '+S.tracks+'/20 MP3. '+(S.tracks===20?'Оба сета готовы.':'Для недостающих треков включатся вопросы без звука.')+'</p>'+
- '<footer><div class="row">'+btn('Репетиция с ботами','demo','','quiet',!!S.users.length)+btn('Правила','rules','','quiet')+'</div><div class="row"><p>'+S.users.length+' из 6 в сборе</p>'+btn('Начать игру  →','start','','big',S.users.length!==6)+'</div></footer>';
+ '<footer><div class="row">'+btn('Репетиция с ботами','demo','','quiet',!!S.users.length)+btn('Правила','rules','','quiet')+btn(speed?'Блиц · кнопка':'Блиц · все','speed','','quiet')+'</div><div class="row"><p>'+S.users.length+' из 6 в сборе</p>'+btn('Начать игру  →','start','','big',S.users.length!==6)+'</div></footer>';
  if(S.id>=0)return '<div class="stage"><div class="kicker">Ты в игре!</div><h2>'+esc(S.users[S.id].name)+'</h2><h3>'+teamName(S.team)+'</h3><p>На связи '+S.users.length+' из 6. Оставь эту вкладку открытой.</p>'+btn('Правила','rules','','quiet')+'</div>';
  if(S.demo)return '<p>Сейчас идёт репетиция на ноутбуке.</p>';
  if(S.phase!=='lobby')return '<div class="stack"><h2>Вернуться в игру</h2><p>Поставьте игру на паузу с ноутбука. Рядом с твоим именем появится код.</p><select id="slot">'+S.users.map((u,i)=>'<option value="'+i+'">'+esc(u.name)+'</option>').join('')+'</select><input id="pin" inputmode="numeric" placeholder="Код из 4 цифр">'+btn('Вернуться','recover')+'</div>';
@@ -89,8 +99,8 @@ function lobby(){
 }
 function scores(){return '<div class="scores '+(S.kind==='fortune'&&S.phase==='result'?'delayed':'')+'">'+S.teams.map((n,t)=>'<div class="score t'+t+'"><span>'+esc(n)+'</span><strong>'+S.score[t]+'</strong></div>').join('')+'</div>'}
 function board(){
- let n=S.demo?1:4;
- return '<h3>Выбирают '+teamName(S.turn)+'</h3><div class="board '+(S.demo?'demo':'')+'">'+S.board.map((c,i)=>(i%n===0?'<b>'+titles[c.kind]+'</b>':'')+(S.used.includes(i)?'<span class="used">✓</span>':btn(c.value,'pick',i,'',!S.demo&&S.turn!==S.team))).join('')+'</div><p>Отвечают все. Первый ответ пары идёт в зачёт.</p>'
+ let n=S.columns||5;
+ return '<h3>Выбирают '+teamName(S.turn)+'</h3><div class="board" style="--cols:'+n+'">'+S.board.map((c,i)=>(i%n===0?'<b>'+titles[c.kind]+'</b>':'')+(S.used.includes(i)?'<span class="used">✓</span>':btn(c.value,'pick',i,'',!S.demo&&S.turn!==S.team))).join('')+'</div><p>Первый ответ пары идёт в зачёт. Блиц '+(S.speed?'играем на скорость.':'играем все вместе.')+'</p>'
 }
 function wheel(){return '<div class="wheelbox"><div class="wheel '+(S.spin>=0?'spin':'')+'" style="--angle:'+(1440-(S.spin+.5)*360/37)+'deg"></div></div>'}
 function betInput(max){return '<label>Ставка от 0 до '+max+'<input id="amount" type="number" inputmode="numeric" min="0" max="'+max+'" value="'+Math.min(100,max)+'"></label>'}
@@ -106,6 +116,9 @@ function stage(){
  return '<div class="winner">✦</div><h3>'+(winners.length>1?'Делят победу':'Победители')+'</h3><h2 class="gold">'+winners.map(esc).join(' · ')+'</h2><p>'+Math.max(...s.score)+' очков. С Новым годом!</p>'+(s.tv?btn('В лобби','reset'):'')
  }
  if(p==='board')return board();
+ if(p==='warm')return '<h2>Пальцы на кнопку!</h2><p>Смотрите на телевизор. Кто нажмёт первым, получит 10 секунд на ответ.</p>';
+ if(p==='buzz')return (s.tv?'<h2>'+esc(s.q)+'</h2>':'<h3>Вопрос на телевизоре</h3>')+(s.sent?'<h3>Попытка использована</h3>':s.buzzed?'<h3>Сигнал принят!</h3>':control?btn('ЗНАЕМ!','buzz','','buzzer'):'<p>Жмите кнопку на телефоне. Почти одновременно нажали несколько пар? Игра выберет одну из них случайно.</p>');
+ if(p==='solo'&&s.team!==s.leader)return '<h2>'+esc(s.q)+'</h2><h3>Отвечают '+teamName(s.leader)+'</h3><p>'+(s.tied?'Нажатия в пределах 0,2 с. Пару выбрал жребий. ':'')+'При промахе право ответа вернётся в игру.</p>';
  if(p==='intro')return '<h2>'+esc(s.who)+' показывает</h2><p>Партнёр угадывает. Без слов, звуков и букв. Задание увидит только тот, кто показывает.</p>'+(s.tv?btn('Начать','next'):'');
  if(p==='stake')return '<h2>Сколько ставим на финал?</h2><p>Верный ответ прибавит ставку. Ошибка или пропуск её отнимет.</p>'+(can?betInput(s.score[s.team])+btn('Сделать ставку','wager'):s.sent?'<h3>Ставка принята</h3>':'')+progress();
  if(p==='result'){
@@ -117,8 +130,8 @@ function stage(){
  return s.secret?'<h2>'+esc(s.q)+'</h2>'+btn('Закончили','done'):'<h2>'+esc(s.who)+' показывает</h2><p>Угадывает партнёр из команды '+teamName(s.acting)+'</p>'
  }
  if(p==='judge')return '<h3>Ответ · '+esc(s.solution)+'</h3>'+answers()+'<p>Совпадения зачтутся сами. Отметьте верные варианты с опечатками.</p>'+(can?'<div class="stack">'+s.teams.map((_,t)=>t!==s.team&&s.revealed[t]?'<label><input style="width:auto;min-height:auto" type="checkbox" id="vote'+t+'"> Зачесть '+teamName(t)+'</label>':'').join('')+btn('Подтвердить','judge')+'</div>':'')+progress();
- let info={poll:p==='predict'?'Теперь парой угадайте самый популярный вариант':'Личное голосование. Отвечают все шестеро',join:'Соедините два ответа по общим буквам в одно слово',number:'Введите целое число. Побеждает ближайшая команда',fortune:'18 красных · 18 чёрных · 1 зеро. Прибыль ×1 или ×10 за зеро. Ошибка отнимает ставку.',final:control?'Ваша ставка · '+s.mine:'',blitz:'Всего 10 секунд'}[k]||'';
- return (k==='fortune'?wheel():'')+'<h2>'+esc(s.q)+'</h2>'+(info?'<p>'+info+'</p>':'')+(s.audio&&s.tv?'<div class="line">'+btn('Включить трек','play','','quiet')+btn('Подсказка','hint','','quiet')+'</div><p id="hint" hidden>'+esc(s.hint)+'</p>':'')+
+ let info={poll:p==='predict'?'Теперь парой угадайте самый популярный вариант':'Личное голосование. Отвечают все шестеро',join:'Два слова на рисунке склеены общими буквами',number:'Введите целое число. Побеждает ближайшая команда',fortune:'18 красных · 18 чёрных · 1 зеро. Прибыль ×1 или ×10 за зеро. Ошибка отнимает ставку.',final:control?'Ваша ставка · '+s.mine:'',blitz:p==='solo'?'Ваша очередь! Выберите один ответ.':'Всего 10 секунд'}[k]||'';
+ return (k==='fortune'?wheel():'')+(s.picture?'<div class="picture"><img alt="Визуальная загадка" src="/picture?r='+encodeURIComponent(s.round)+'"><h3>'+esc(s.q)+'</h3></div>':'<h2>'+esc(s.q)+'</h2>')+(info?'<p>'+info+'</p>':'')+(s.audio&&s.tv?'<div class="line">'+btn('Включить трек','play','','quiet')+btn('Подсказка','hint','','quiet')+'</div><p id="hint" hidden>'+esc(s.hint)+'</p>':'')+
  (s.sent?'<h3 class="ok">✓ Принято</h3>':(k==='fortune'&&can?betInput(Math.min(s.score[s.team],300)):'')+
  (s.opts?.length?'<div class="choices">'+s.opts.map((o,i)=>{let txt='<i>'+'АБВГ'[i]+'</i>'+esc(o);return can?btn(txt,'answer',o):'<div>'+txt+'</div>'}).join('')+'</div>':can?'<div class="stack"><input id="answer" '+(k==='number'?'inputmode="numeric"':'')+' placeholder="Ответ команды" maxlength="48" autocomplete="off">'+btn('Ответить','send')+'</div>':''))+progress()
 }
@@ -148,12 +161,13 @@ root.onclick=e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return;
  if(S.tv&&!audioCtx&&window.AudioContext)audioCtx=new AudioContext();
  let {op,v}=b.dataset;
+ if(op==='speed'){speed=!speed;render();return}
  if(op==='team'){team=+v;render();return}
  if(op==='full'){(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast('Используй F11'));return}
  if(op==='sound'){sound=!sound;render();return}
  if(op==='hint'){$('#hint').hidden=false;return}
  if(op==='play'){sound=true;playTrack();return}
- if(op==='rules')return alert('Три пары стартуют с 500 очками. Выбор вопроса переходит по кругу, отвечают все. В паре засчитывается первый ответ. За ошибку очки не снимаются, кроме ставок. В «Большинстве» сначала голосует каждый, затем пара угадывает итог. За ничью баллы получают все лидеры.\n\nПосле таймера игра идёт дальше сама. Две пары могут ускорить переход. Пауза и восстановление телефона доступны на компьютере.');
+ if(op==='rules')return alert('Три пары стартуют с 500 очками. Вопросы от 100 до 500 выбирают по кругу. В «Блице» можно выбрать режим с кнопкой или играть всем вместе. При нажатиях в пределах 0,2 с решает жребий. В паре засчитывается первый ответ. За ошибку очки не снимаются, кроме ставок. В «Большинстве» сначала голосует каждый, затем пара угадывает итог. За ничью баллы получают все лидеры.\n\nПосле таймера игра идёт дальше сама. Две пары могут ускорить переход. Пауза и восстановление телефона доступны на компьютере.');
  if(op==='join')return request(op,$('#name').value,{label:$('#label')?.value||'',team:String(team)});
  if(op==='recover')return request(op,$('#slot').value,{pin:$('#pin').value});
  if(op==='judge')return request('answer',[0,1,2].map(i=>$('#vote'+i)?.checked?'1':'0').join(''));
@@ -166,5 +180,5 @@ root.onclick=e=>{
  request(op,v)
 };
 root.onkeydown=e=>{if(e.key==='Enter'&&e.target.id==='answer')request('answer',e.target.value)};
-async function poll(){await request();setTimeout(poll,document.hidden?1600:570)}
+async function poll(){await request();setTimeout(poll,document.hidden?1600:['warm','buzz','solo'].includes(S?.phase)?95:480)}
 setInterval(clock,200);poll();document.addEventListener('visibilitychange',()=>{if(!document.hidden)request()});

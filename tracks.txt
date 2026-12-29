@@ -18,3 +18,70 @@ world|90-е|Britney Spears|…Baby One More Time|Какой дебютный с�
 world|00-е|Linkin Park|Numb|Каким треком завершается альбом Linkin Park «Meteora»?|In the End|Crawling|Faint
 world|10-е|Adele|Rolling in the Deep|Каким синглом Адель открывается альбом «21»?|Hello|Someone Like You|Skyfall
 world|20-е|Miley Cyrus|Flowers|Какой хит Майли Сайрус о самостоятельности назван в честь привычного подарка на свидании?|Wrecking Ball|Party in the U.S.A.|Midnight Sky
+ru|90-е|Земфира|Ариведерчи
+ru|90-е|Наутилус Помпилиус|Прогулки по воде
+ru|90-е|Мумий Тролль|Владивосток 2000
+ru|90-е|Руки Вверх|Студент
+ru|90-е|Сектор Газа|Лирика
+ru|90-е|Любэ|Конь
+ru|90-е|Иванушки International|Тучи
+ru|00-е|Би-2|Полковнику никто не пишет
+ru|00-е|Дискотека Авария|Если хочешь остаться
+ru|90-е|Король и Шут|Кукла колдуна
+ru|00-е|Земфира|Искала
+ru|00-е|МакSим|Трудный возраст
+ru|00-е|Руки Вверх|18 мне уже
+ru|00-е|Тату|Я сошла с ума
+ru|00-е|Градусы|Режиссёр
+ru|00-е|Серёга|Чёрный бумер
+ru|00-е|БандЭрос|Коламбия Пикчерз не представляет
+ru|00-е|Винтаж|Плохая девочка
+ru|10-е|Ленинград|Экспонат
+ru|10-е|Монеточка|Каждый раз
+ru|10-е|Лобода|Твои глаза
+ru|10-е|Время и Стекло|Имя 505
+ru|10-е|Серебро|Мама Люба
+ru|10-е|Мот|Капкан
+ru|10-е|ЛСП|Монетка
+ru|10-е|Баста|Сансара
+ru|10-е|Егор Крид|Самая самая
+ru|20-е|Хабиб|Ягода малинка
+ru|20-е|Dabro|Юность
+ru|20-е|Моя Мишель|Зима в сердце
+ru|20-е|Анна Асти|По барам
+ru|20-е|Клава Кока|Покинула чат
+ru|20-е|Мари Краймбрери|Давай не ждать
+ru|20-е|Джарахов|Я в моменте
+ru|20-е|Татьяна Куртукова|Матушка
+ru|20-е|Бонд с кнопкой|Кухни
+ru|20-е|Ваня Дмитриенко|Венера-Юпитер
+world|90-е|Haddaway|What Is Love
+world|90-е|Aqua|Barbie Girl
+world|90-е|Coolio|Gangsta's Paradise
+world|90-е|Metallica|Nothing Else Matters
+world|90-е|Scorpions|Wind Of Change
+world|90-е|Backstreet Boys|I Want It That Way
+world|00-е|Linkin Park|In The End
+world|00-е|Eminem|Without Me
+world|00-е|Britney Spears|Toxic
+world|00-е|Lady Gaga|Poker Face
+world|00-е|Rihanna|Umbrella
+world|00-е|Beyonce|Crazy In Love
+world|00-е|Gorillaz|Feel Good Inc
+world|00-е|The White Stripes|Seven Nation Army
+world|10-е|Avicii|Wake Me Up
+world|10-е|Imagine Dragons|Believer
+world|10-е|Adele|Hello
+world|10-е|Ed Sheeran|Shape Of You
+world|10-е|Luis Fonsi|Despacito
+world|10-е|Daft Punk|Get Lucky
+world|10-е|Billie Eilish|Bad Guy
+world|10-е|Sia|Chandelier
+world|20-е|Sabrina Carpenter|Espresso
+world|20-е|Dua Lipa|Levitating
+world|20-е|Lady Gaga|Abracadabra
+world|20-е|Harry Styles|As It Was
+world|20-е|Teddy Swims|Lose Control
+world|20-е|BTS|Dynamite
+world|20-е|Bruno Mars|Die With A Smile
+world|20-е|Billie Eilish|Birds of a Feather

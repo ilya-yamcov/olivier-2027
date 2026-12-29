@@ -16,7 +16,7 @@ using System.Text.RegularExpressions;
 public class Card {
  public string kind,q,answer,audio;
  public string[] opts,backup;
- public int value;
+ public int value,part,pic;
 }
 public class Player {
  public string name,token;
@@ -31,7 +31,10 @@ public class Game {
  public Card card;
  public int turn,index,actor,rev,spin=-1;
  public string phase="lobby", source="", solution="";
- public bool demo,paused;
+ public bool demo,paused,speed;
+ public int leader=-1,attempt;
+ public List<int> buzz=new List<int>();
+ public long cutoff;
  public long end,remaining;
  public Dictionary<int,string> answers=new Dictionary<int,string>();
  public Dictionary<int,string> votes=new Dictionary<int,string>();
@@ -63,35 +66,86 @@ class Show {
  static void Phase(string name,int seconds=0){
   g.phase=name;g.end=seconds==0?0:Now+seconds*1000;g.ready.Clear();
  }
- static string Track(int id){return Path.Combine(dir,"Music",id.ToString("00")+".mp3");}
- static bool Exists(int id){
-  var f=new FileInfo(Track(id));return f.Exists&&f.Length>0&&f.Length<=30000000;
+ static readonly string[][] catalog=Read("tracks").Trim().Split('\n').Select(x=>x.Trim().Split('|')).ToArray();
+ static readonly string[] illustrations=Read("visuals").Trim().Split('\n');
+ static string MusicDir {get{return Path.Combine(dir,"Music");}}
+ static bool Exists(string file){
+  if(string.IsNullOrEmpty(file)||Path.GetFileName(file)!=file||!file.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase))return false;
+  var f=new FileInfo(Path.Combine(MusicDir,file));return f.Exists&&f.Length>0&&f.Length<=30000000;
  }
- static void Set(int start){
-  var rows=Read("tracks").Trim().Split('\n').Select(x=>x.Trim().Split('|')).ToArray();
-  foreach(int i in Mix(Enumerable.Range(start,10))){
-   var a=rows[i-1];
-   var options=Mix(rows.Where(z=>z[0]==a[0]&&z[3]!=a[3])).Take(3).Select(z=>z[3]).Concat(new[]{a[3]});
-   g.deck.Add(new Card{kind="music",answer=a[3],audio=i.ToString(),q=a[4],opts=Mix(options),backup=Mix(new[]{a[3],a[5],a[6],a[7]}),value=200});
+ static string Key(string s){
+  return Clean(s).Replace("ё","е").Replace("tatu","тату").Replace("макsим","максим").Replace("maksim","максим")
+   .Replace("annaasti","аннаасти").Replace("beyonc","бейонс");
+ }
+ static DateTime scanned=DateTime.MinValue;
+ static Dictionary<int,string> found=new Dictionary<int,string>();
+ static int Scan(bool refresh=false){
+  if(refresh || (DateTime.UtcNow-scanned).TotalSeconds>5){
+   found.Clear();
+   if(Directory.Exists(MusicDir)){
+    foreach(string path in Directory.EnumerateFiles(MusicDir,"*.mp3").Take(5000)){
+     string file=Path.GetFileName(path);
+     if(!Exists(file))continue;
+     string raw=Path.GetFileNameWithoutExtension(file);int slot;
+     if(int.TryParse(raw,out slot)&&slot>=1&&slot<=20&&raw==slot.ToString("00")){found[slot-1]=file;continue;}
+     string name=Key(raw);
+     if(name.Contains("karaoke")||name.Contains("караоке")||name.Contains("cover")||name.Contains("instrumental"))continue;
+     var matches=Enumerable.Range(0,catalog.Length).Where(i=>name.Contains(Key(catalog[i][3])) && name.Contains(Key(catalog[i][2].Split(new[]{" и "},StringSplitOptions.None)[0])))
+        .OrderByDescending(i=>Key(catalog[i][3]).Length);
+     foreach(int i in matches){if(!found.ContainsKey(i))found[i]=file;break;}
+    }
+   }
+   scanned=DateTime.UtcNow;
   }
+  int ru=found.Keys.Count(i=>catalog[i][0]=="ru");
+  return Math.Min(20,ru+Math.Min(8,found.Count-ru));
  }
- static bool HasAudio(){return g.card!=null&&g.card.audio!=null&&Exists(int.Parse(g.card.audio));}
+ static List<Card> MusicCards(){
+  Scan(true);
+  var slots=Enumerable.Range(0,20).ToArray();
+  var taken=new HashSet<int>();
+  foreach(int i in slots.ToArray()){
+   string f;if(found.TryGetValue(i,out f)&&f== (i+1).ToString("00")+".mp3")taken.Add(i);
+   else slots[i]=-1;
+  }
+  // Fill matching language and decade first. Never substitute a foreign track for a Russian slot.
+  for(int pass=0;pass<3;pass++)foreach(int i in Mix(Enumerable.Range(0,20))){
+   if(slots[i]>=0)continue;
+   var choices=Mix(found.Keys.Where(j=>!taken.Contains(j)&&((pass==2&&catalog[i][0]=="world")||catalog[j][0]==catalog[i][0])&&(pass!=0||catalog[j][1]==catalog[i][1])));
+   if(choices.Length>0){slots[i]=choices[0];taken.Add(choices[0]);}
+  }
+  var cards=new List<Card>();
+  for(int i=0;i<20;i++){
+   bool has=slots[i]>=0;
+   int j=has?slots[i]:Enumerable.Range(0,20).Where(m=>!taken.Contains(m)&&catalog[m][0]==catalog[i][0]).OrderBy(m=>m==i?0:1).First();
+   taken.Add(j);
+   var a=catalog[j];
+   var choices=Mix(catalog.Where(z=>z[0]==a[0]&&z[3]!=a[3]).Select(z=>z[3]).Distinct()).Take(3);
+   var backup=a.Length>=8?Mix(new[]{a[3],a[5],a[6],a[7]}):Mix(choices.Concat(new[]{a[3]}));
+   cards.Add(new Card{kind="music",answer=a[3],audio=has?found[j]:null,part=i/10+1,
+    q=a.Length>=8?a[4]:"Какой из этих треков исполняет "+a[2]+"?",opts=Mix(choices.Concat(new[]{a[3]})),backup=backup,value=200});
+  }
+  return cards;
+ }
+ static bool HasAudio(){var card=g.card;return card!=null&&Exists(card.audio);}
+ static string[] Options(Card c){return c.kind=="music"&&c.backup!=null&&!HasAudio()?c.backup:c.opts;}
  static void Build(){
   var pool=Read(g.demo?"demo":"party").Split('\n').Where(x=>x.Trim()!="").Select(line=>{
-   var a=line.Trim().Split('|');
-   return new Card{kind=a[0],q=a[1],answer=a[2],opts=a.Length>3?Mix(a.Skip(2)):new string[0]};
+   var a=line.Trim().Split('|');var meta=a[0].Split(':');
+   return new Card{kind=meta[0],value=meta.Length>1?int.Parse(meta[1]):0,pic=meta.Length>2?int.Parse(meta[2]):0,q=a[1],answer=a[2],opts=a.Length>3?Mix(a.Skip(2)):new string[0]};
   }).GroupBy(c=>c.kind).ToDictionary(x=>x.Key,x=>Mix(x));
   string[] kinds={"quiz","join","retro","movie","truth","hot","box","blitz"};
-  int cols=g.demo?1:4;
+  int cols=5;
   foreach(string k in kinds){
    for(int i=0;i<cols;i++){
-    var c=pool[k][i];c.value=(i+1)*100;g.board.Add(c);
+    var c=pool[k].First(x=>x.value==(i+1)*100);g.board.Add(c);
    }
   }
+  var music=g.demo?null:MusicCards();
   foreach(string k in new[]{"music","poll","number","encore","act","final"}){
    int n=k=="final"?1:k=="act"?6:g.demo?1:5;
-   if(k=="encore"){if(!g.demo)Set(11);continue;}
-   if(k=="music"&&!g.demo){Set(1);continue;}
+   if(k=="encore"){if(!g.demo)g.deck.AddRange(Mix(music.Skip(10)));continue;}
+   if(k=="music"&&!g.demo){g.deck.AddRange(Mix(music.Take(10)));continue;}
    foreach(var c in pool[k].Take(n)){c.value=300;g.deck.Add(c);}
   }
  }
@@ -99,14 +153,16 @@ class Show {
   switch(k){case "join":return 55;case "blitz":return 10;case "act":return 60;case "fortune":return 25;case "final":return 45;default:return 30;}
  }
  static void Begin(Card c,string src){
-  g.source=src;g.card=c;g.answers.Clear();g.votes.Clear();g.spin=-1;g.solution="";
+  g.source=src;g.card=c;g.buzz.Clear();g.attempt=0;g.leader=-1;g.cutoff=0;g.answers.Clear();g.votes.Clear();g.spin=-1;g.solution="";
   g.counts=new int[4];g.delta=new int[3];g.stake=new int[3];
-  if(c.kind=="act"){g.actor=g.deck.Take(g.index).Count(x=>x.kind=="act");Phase("intro",30);}
+  if(c.kind=="blitz"&&g.speed)Phase("warm",3);
+  else if(c.kind=="act"){g.actor=g.deck.Take(g.index).Count(x=>x.kind=="act");Phase("intro",30);}
   else if(c.kind=="final")Phase("stake",30);
   else Phase("play",Limit(c.kind));
  }
+ static int Interval {get{return g.board.Count==40?10:g.board.Count==8?4:8;}}
  static void Next(){
-  if(g.source=="board" && g.used.Count%(g.demo?4:8)==0){
+  if(g.source=="board" && g.used.Count%Interval==0){
    Begin(new Card{kind="fortune",q="Куда упадёт шарик?",opts=new[]{"Красное","Чёрное","Зеро"}},"event");return;
   }
   if(g.used.Count<g.board.Count){g.card=null;Phase("board",45);return;}
@@ -161,6 +217,10 @@ class Show {
  static void Answer(int id,string a,int bet){
   int team=g.players[id].team;
   var c=g.card;string k=c.kind;
+  if(g.phase=="solo"){
+   Check(g.leader==team&&c.opts.Contains(a));g.answers[team]=a;
+   if(Correct(a)||g.answers.Count==3||g.demo)Settle();else Reopen();return;
+  }
   if(g.phase=="judge"){
    Check(!g.votes.ContainsKey(team));
    Check(k=="act"?Regex.IsMatch(a,"^[01]$"):Regex.IsMatch(a,"^[01]{3}$"));
@@ -173,7 +233,7 @@ class Show {
    Check(k!="act"&&a.Length>0&&a.Length<=240);
    if(k=="number")a=Number(a,0,1000000000).ToString();
    else if(k=="join")Check(a.Length<=48&&Clean(a).Length>0,"Введи слово");
-   else Check((c.audio!=null&&!HasAudio()?c.backup:c.opts).Contains(a));
+   else Check(Options(c).Contains(a));
    if(k=="fortune"){Check(bet>=0&&bet<=Math.Min(300,g.score[team]),"Проверь ставку");g.stake[team]=bet;}
   }
   g.answers[key]=a;if(g.answers.Count==Active)Settle();
@@ -190,14 +250,30 @@ class Show {
    }
   }
  }
+ static void Reopen(){
+  g.leader=-1;g.attempt++;g.buzz.Clear();g.cutoff=0;Phase("buzz",12);
+ }
+ static void Press(int id){
+  int team=g.players[id].team;
+  Check(g.phase=="buzz"&&!g.buzz.Contains(team)&&!g.answers.ContainsKey(team),"Кнопка уже закрыта");
+  if(g.buzz.Count==0){g.cutoff=Now+200;g.end=Math.Max(g.end,g.cutoff);}
+  g.buzz.Add(team);
+ }
  static void Advance(){
+  if(g.phase=="warm"){Reopen();return;}
+  if(g.phase=="solo"){
+   g.answers[g.leader]="";if(g.answers.Count<3&&!g.demo){Reopen();return;}
+  }
+  if(g.phase=="buzz"&&g.buzz.Count>0){
+   g.leader=Mix(g.buzz).First();g.cutoff=0;Phase("solo",10);return;
+  }
   if(g.phase=="board")Pick(Mix(Enumerable.Range(0,g.board.Count).Except(g.used)).First());
   else if(g.phase=="result")Next();
   else if(g.phase!="end"&&g.phase!="lobby")Settle();
  }
  static void Tick(){
   lock(gate){
-   if(!g.paused&&g.end>0&&Now>=g.end){Advance();Bots();Persist();}
+   if(!g.paused&&g.end>0&&(Now>=g.end||(g.phase=="buzz"&&g.cutoff>0&&Now>=g.cutoff))){Advance();Bots();Persist();}
   }
  }
 
@@ -230,10 +306,10 @@ class Show {
      Check(g.players.Count==0,"Демо доступно до подключения игроков");
      g=new Game{demo=true};
      for(int i=0;i<6;i++)g.players.Add(new Player{team=i/2,name=new[]{"Вы","Макс","Лена","Игорь","Маша","Саша"}[i],token=""});
-     id=0;Build();Next();
+     id=0;g.speed=get("speed")!="off";Build();Next();
     }else if(op=="remove"&&tv&&g.phase=="lobby"){g.players.RemoveAt(Number(v,0,g.players.Count-1));id=-1;}
     else if(op=="start"&&tv&&g.phase=="lobby"){
-     Check(g.players.Count==6,"Нужны три пары");Build();Next();
+     Check(g.players.Count==6,"Нужны три пары");g.speed=get("speed")!="off";Build();Next();
     }else if(op=="pause"&&tv&&g.phase!="lobby"&&g.phase!="end"){
      if(!g.paused)g.remaining=Math.Max(1,g.end-Now);else g.end=Now+g.remaining;
      g.paused=!g.paused;
@@ -241,6 +317,7 @@ class Show {
      Check(!g.paused&&get("round")==Round(),"Экран сменился, попробуй ещё раз");
      if(op=="next"&&tv)Advance();
      else if(op=="pick"&&g.phase=="board"&&(g.demo||(id>=0&&g.players[id].team==g.turn)))Pick(Number(v,0,g.board.Count-1));
+     else if(op=="buzz"&&id>=0)Press(id);
      else if(op=="answer"&&id>=0)Answer(id,v,Number(get("bet"),0,300));
      else if(op=="done"&&g.phase=="play"&&g.card.kind=="act"&&(g.demo||(id>=0&&g.players[id]==Actor())))Settle();
      else if(op=="ready"&&g.phase=="result"&&id>=0){
@@ -256,29 +333,47 @@ class Show {
    var c=g.card;
    bool result=phase=="result",judge=phase=="judge",actor=c!=null&&c.kind=="act";
    bool secret=actor&&phase=="play"&&member&&(g.demo||g.players[id]==Actor());
-   bool visible=c!=null&&phase!="stake"&&(!actor||result||judge||secret);
-   return new{tv,id,team,g.demo,g.rev,phase,g.paused,g.teams,g.score,g.turn,g.used,g.delta,g.ready,round=Round(),
+   bool visible=c!=null&&phase!="warm"&&phase!="stake"&&(!actor||result||judge||secret);
+   return new{tv,id,team,g.demo,g.speed,g.leader,buzzed=g.buzz.Contains(team),tied=g.buzz.Count>1,
+    picture=visible&&c.pic>0,columns=g.board.Count/8,g.rev,phase,g.paused,g.teams,g.score,g.turn,g.used,g.delta,g.ready,round=Round(),
     ms=g.paused?g.remaining:Math.Max(0,g.end-Now),urls=tv?addresses:null,
     users=g.players.Select((p,i)=>new{p.name,p.team,pin=tv&&g.paused?Pin(i):""}).ToArray(),
     board=phase=="board"?g.board.Select(x=>new{x.kind,x.value}).ToArray():null,
-    tracks=tv&&phase=="lobby"?Enumerable.Range(1,20).Count(Exists):0,
-    set=c!=null&&c.audio!=null?(int.Parse(c.audio)>10?2:1):0,
-    kind=c==null?"":c.kind,q=visible?(HasAudio()?"Какой трек звучит?":c.q):"",opts=visible?(c.audio!=null&&!HasAudio()?c.backup:c.opts):null,price=c==null?0:c.value,
+    tracks=tv&&phase=="lobby"?Scan():0,
+    set=c!=null?c.part:0,
+    kind=c==null?"":c.kind,q=visible&&(phase!="buzz"||tv)?(HasAudio()?"Какой трек звучит?":c.q):"",opts=visible&&phase!="buzz"&&(phase!="solo"||team==g.leader)?Options(c):null,price=c==null?0:c.value,
     who=actor?Actor().name:"",acting=actor?Actor().team:-1,secret,
     audio=visible&&HasAudio(),hint=visible&&tv&&HasAudio()?c.q:"",spin=result?g.spin:-1,solution=result||judge?g.solution:"",
     revealed=(result||judge)?Enumerable.Range(0,3).Select(t=>At(g.answers,t)).ToArray():null,
     counts=result?g.counts:null,stakes=result?g.stake:null,mine=member?g.stake[team]:0,
     submitted=judge?g.votes.Keys.ToArray():g.answers.Keys.ToArray(),
     sent=member&&(judge?g.votes.ContainsKey(team):g.answers.ContainsKey(Active==6?id:team)),
-    total=g.board.Count+g.deck.Count+(g.demo?2:4),num=g.used.Count+g.used.Count/(g.demo?4:8)+(g.source=="deck"?g.index+1:g.source=="board"&&g.used.Count%(g.demo?4:8)==0?-1:0)
+    total=g.board.Count+g.deck.Count+g.board.Count/Interval,num=g.used.Count+g.used.Count/Interval+(g.source=="deck"?g.index+1:g.source=="board"&&g.used.Count%Interval==0?-1:0)
    };
   }
  }
  static string Pin(int id){return (1000+Convert.ToUInt32(g.players[id].token.PadRight(8,'0').Substring(0,8),16)%9000).ToString();}
- static string Round(){return g.phase+"-"+g.used.Count+"-"+g.index+"-"+g.source;}
+ static string Round(){return g.phase+"-"+g.used.Count+"-"+g.index+"-"+g.source+"-"+g.attempt;}
  static void Send(Stream s,string type,byte[] data,int code=200){
   var h=Encoding.ASCII.GetBytes("HTTP/1.1 "+code+(code==200?" OK":" Error")+"\r\nContent-Type: "+type+"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Length: "+data.Length+"\r\n\r\n");
   s.Write(h,0,h.Length);s.Write(data,0,data.Length);
+ }
+ static void SendTrack(Stream output,string path,string range){
+  using(var f=File.OpenRead(path)){
+   long start=0,end=f.Length-1;
+   var match=Regex.Match(range,@"^bytes=(\d+)-(\d*)$");
+   if(match.Success){
+    if(!long.TryParse(match.Groups[1].Value,out start)||start>end){Send(output,"text/plain",new byte[0],416);return;}
+    long n;if(long.TryParse(match.Groups[2].Value,out n))end=Math.Min(end,n);
+    if(start>end){Send(output,"text/plain",new byte[0],416);return;}
+   }
+   long left=end-start+1;
+   string status=match.Success?"206 Partial Content\r\nContent-Range: bytes "+start+"-"+end+"/"+f.Length:"200 OK";
+   byte[] h=Encoding.ASCII.GetBytes("HTTP/1.1 "+status+"\r\nAccept-Ranges: bytes\r\nContent-Type: audio/mpeg\r\nContent-Length: "+left+"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+   output.Write(h,0,h.Length);f.Position=start;
+   var buffer=new byte[32768];
+   while(left>0){int read=f.Read(buffer,0,(int)Math.Min(left,buffer.Length));if(read==0)break;output.Write(buffer,0,read);left-=read;}
+  }
  }
  static void Client(object obj){
   using(var client=(TcpClient)obj)try{
@@ -303,8 +398,12 @@ class Show {
    }else if(path=="/"||path=="/app.js"||path=="/style.css"||path=="/qr.js"){
     string type=path=="/"?"text/html":path.EndsWith("js")?"text/javascript":"text/css";
     Send(s,type+"; charset=utf-8",Encoding.UTF8.GetBytes(Read(path=="/"?"index.html":path.Substring(1))));
+    }else if(path=="/picture"){
+    int pic;lock(gate){pic=g.card==null?0:g.card.pic;}
+    if(pic>0)Send(s,"image/jpeg",Convert.FromBase64String(illustrations[pic-1]));else Send(s,"text/plain",new byte[0],404);
    }else if(path=="/audio"&&local&&HasAudio()){
-    Send(s,"audio/mpeg",File.ReadAllBytes(Track(int.Parse(g.card.audio))));
+    string file=g.card.audio;
+    if(Exists(file))SendTrack(s,Path.Combine(MusicDir,file),h("Range"));
    }else Send(s,"text/plain",new byte[0],404);
   }catch{}
  }
@@ -336,6 +435,12 @@ class Show {
   if(File.Exists(save)){
    try{using(var stream=File.OpenRead(save))g=(Game)new DataContractJsonSerializer(typeof(Game)).ReadObject(stream);}
    catch{Console.WriteLine("Не читается party.json. Проверьте резервную копию party.json.bak");return;}
+   if(g.buzz==null){
+    g.buzz=new List<int>();g.leader=-1;
+    foreach(var item in g.deck.Concat(new[]{g.card}).Where(x=>x!=null&&x.audio!=null)){
+     int slot;if(int.TryParse(item.audio,out slot)){item.audio=slot.ToString("00")+".mp3";item.part=slot>10?2:1;}
+    }
+   }
    if(g.end>0&&!g.paused){g.remaining=Math.Max(15000,g.end-Now);g.paused=true;}
   }
   var server=new TcpListener(Test?IPAddress.Loopback:IPAddress.Any,port);
