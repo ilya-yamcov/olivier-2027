@@ -308,6 +308,27 @@ class Show {
    }else Send(s,"text/plain",new byte[0],404);
   }catch{}
  }
+ // Rank address candidates individually. A virtual adapter may also advertise a gateway.
+ static int NetworkRank(IPAddress address, NetworkInterfaceType type, bool gateway, string label){
+  var b=address.GetAddressBytes();
+  bool lan=b[0]==10 || (b[0]==172 && b[1]>=16 && b[1]<=31) || (b[0]==192 && b[1]==168);
+  bool wifi=type==NetworkInterfaceType.Wireless80211;
+  bool physical=wifi || type==NetworkInterfaceType.Ethernet || type==NetworkInterfaceType.GigabitEthernet;
+  bool tunnel=type==NetworkInterfaceType.Tunnel || type==NetworkInterfaceType.Ppp ||
+    Regex.IsMatch(label,@"Hamachi|vEthernet|Hyper-V|VirtualBox|VMware|Tailscale|WireGuard|ZeroTier|OpenVPN|TAP-Windows|Wintun|VPN",RegexOptions.IgnoreCase);
+  if(b[0]==169 && b[1]==254)return 100;
+  return (tunnel?40:0)+(lan?0:20)+(gateway?0:8)+(physical?0:4)+(wifi?0:1);
+ }
+ static string[] PhoneUrls(int port){
+  return NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up)
+    .SelectMany(n=>{
+     var props=n.GetIPProperties();
+     bool gateway=props.GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+     return props.UnicastAddresses.Select(u=>u.Address)
+       .Where(ip=>ip.AddressFamily==AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip))
+       .Select(ip=>new{ip,rank=NetworkRank(ip,n.NetworkInterfaceType,gateway,n.Name+" "+n.Description)});
+    }).OrderBy(x=>x.rank).Select(x=>"http://"+x.ip+":"+port+"/").Distinct().ToArray();
+ }
  static void Main(string[] args){
   Console.OutputEncoding=Encoding.UTF8;
   Test=args.Contains("--test");
@@ -320,11 +341,7 @@ class Show {
   var server=new TcpListener(Test?IPAddress.Loopback:IPAddress.Any,port);
   try{server.Start();}catch{Console.WriteLine("Порт занят. Закройте предыдущую копию игры.");return;}
   port=((IPEndPoint)server.LocalEndpoint).Port;
-  addresses=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up)
-    .OrderBy(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211?0:n.GetIPProperties().GatewayAddresses.Count>0?1:2)
-    .SelectMany(n=>n.GetIPProperties().UnicastAddresses).Select(a=>a.Address)
-    .Where(a=>a.AddressFamily==AddressFamily.InterNetwork&&!IPAddress.IsLoopback(a))
-    .Select(a=>"http://"+a+":"+port+"/").Distinct().ToArray();
+  addresses=PhoneUrls(port);
   if(addresses.Length==0)addresses=new[]{"http://127.0.0.1:"+port+"/"};
   string url="http://127.0.0.1:"+port+"/#"+host;
   Console.WriteLine(url);Console.WriteLine("Оливье на миллион | Оставьте это окно открытым");
