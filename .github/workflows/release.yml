@@ -1,0 +1,44 @@
+name: Windows game
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional new release tag, e.g. v1.0.0'
+        type: string
+        required: false
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: ./release.ps1
+      - run: node test.cjs
+      - run: node test.cjs --audio
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable
+          path: dist/Olivier-2027-Windows.zip
+  publish:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.version != '')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          if ($env:VERSION -notmatch '^v[0-9]+[.][0-9]+[.][0-9]+$') { throw 'Expected vX.Y.Z' }
+          gh release create "$env:VERSION" Olivier-2027-Windows.zip --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "Оливье на миллион $env:VERSION" --notes "Windows 10/11 x64. Распакуйте ZIP и запустите Start-Game.cmd. Для проверки выберите репетицию с ботами. Аудиозаписи не входят в комплект."
