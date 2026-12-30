@@ -50,3 +50,23 @@ main:not(.mobile) .team{padding:.64rem 1rem}main:not(.mobile) .slot{margin-top:.
 .phase-modifier .stage,.phase-wager .stage{border-color:#ffcf5580}
 .phase-modifier .stage{padding-block:7vh}
 .phase-spin .delayed,.phase-spin .scores{animation:reveal 2.35s steps(1,end)}
+
+.visual{display:grid;grid-template-columns:1.26fr 1fr;width:100%;gap:1.3rem;align-items:center}
+.clue{display:grid;min-width:0;gap:.8rem;justify-items:center}
+.visual .picture img{width:100%;height:auto;border-radius:.9rem}
+.visual .clue>*{min-width:0}
+main:not(.mobile) .visual .choices{grid-template-columns:1fr;gap:.4rem}
+main:not(.mobile) .visual h2{font-size:clamp(1.15rem,3.8vh,1.82rem)}
+main:not(.mobile) .visual .choices>*{font-size:1.04rem;min-height:2.28rem;padding:.52rem .76rem}
+main:not(.mobile) .visual .clue p{font-size:.92rem}
+main:not(.mobile):has(.visual){padding-block:1.5vh}
+main:not(.mobile):has(.visual) :is(header,.scores){margin-bottom:.55rem}
+main:not(.mobile):has(.visual) footer{margin-top:.65rem}
+.mobile .visual{display:flex;flex-direction:column;gap:.72rem}
+.mobile .clue{width:100%;gap:.65rem}
+.mobile .visual h2{font-size:1.22rem}
+.mobile .stage:has(.visual){padding:.55rem}
+.mobile .visual .choices{gap:.42rem}
+.mobile .visual .choices>*{padding:.52rem .7rem;min-height:2.75rem}
+@media(max-width:950px){.visual{grid-template-columns:1fr}.visual .picture img{max-height:36vh}}
+@media(max-height:760px) and (min-width:950px){.visual .clue{gap:.4rem}.stage:has(.visual){padding:.66rem}}

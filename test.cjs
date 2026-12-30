@@ -30,9 +30,45 @@ for(const bank of [rows,demo]){
   assert.ok(answer&&q);assert.equal(new Set([answer,...others]).size,others.length+1)
  }
 }
+const images=bank=>bank.map(row=>Number(row[0].split(':')[2])).filter(Boolean)
+assert.equal(images(rows.slice(0,195)).length,80)
+assert.equal(images(rows.filter(row=>row[0].startsWith('veto'))).length,5)
+assert.equal(images(demo).length,13)
+assert.equal(new Set([...images(rows),...images(demo)]).size,98)
+const cues=['bonus','loss','family','steal','cat','wheel','spin','veto','stake','end','result','play','buzz']
+for(const rate of [44100,48000]){
+ const sounds=new Set()
+ for(const id of cues){
+  const samples=vm.runInContext('effectSamples("'+id+'",'+rate+')',ctx)
+  assert.ok(samples.length>0&&samples.length<=3*rate)
+  assert.ok(samples.every(x=>Number.isFinite(x)&&Math.abs(x)<.98))
+  assert.ok(samples.some(x=>Math.abs(x)>.05))
+  sounds.add(Buffer.from(samples.buffer).toString('base64'))
+ }
+ assert.equal(sounds.size,cues.length)
+}
+const testAudio=vm.runInContext(`(()=>{
+ let starts=0,stops=0;
+ audioCtx={sampleRate:44100,createBuffer:(c,n)=>({getChannelData:()=>new Float32Array(n)}),
+ createBufferSource:()=>({connect(){},disconnect(){},start(){starts++},stop(){stops++}})};
+ const state={tv:true,phase:'modifier',mod:'cat'};
+ cue({...state,tv:false});cue({...state,paused:true});sound=false;cue(state);
+ sound=true;cue(state);cue({...state,paused:true});audioCtx=null;sfxCache.clear();
+ return [starts,stops]
+})()`,ctx)
+assert.equal(testAudio.join(','),'1,1')
 assert.ok(!demo.some(x=>rows.some(y=>x[1]===y[1])))
 const get=(t=host)=>call(t);
 const next=()=>call(host,'next')
+async function checkImage(){
+
+   const devices=await Promise.all([host,...ids].map(t=>get(t)))
+   for(const view of devices){
+    ctx.test=view;assert.ok(view.picture&&vm.runInContext('S=test;stage().includes("/picture?r=")',ctx))
+   }
+   const img=Buffer.from(await (await fetch(base+'/picture')).arrayBuffer())
+   assert.equal(img.readUInt16BE(0),0xffd8)
+}
 async function main(){
  await boot()
  for(let p of ['party.txt','audio','picture'])assert.equal((await fetch(base+'/'+p)).status,404)
@@ -98,7 +134,7 @@ async function main(){
    let round=s.round,t=s.turn
    await call(ids[2*((t+1)%3)],'ban',0,{},true)
    if(veto===3){await stop();await boot();s=await get();assert.ok(s.paused);s=await call(host,'pause');assert.equal(s.round,round)}
-   s=await call(ids[2*t],'ban',0);veto++
+   s=await call(ids[2*t],'ban',s.veto[0]===(extra?'flag':'geo')?1:0);veto++
    await call(ids[2*t+1],'ban',0,{round},true)
    if(s.phase==='veto')assert.equal(s.turn,(t+1)%3)
    continue
@@ -124,11 +160,17 @@ async function main(){
    continue
   }
   if(s.phase==='warm'){
-   assert.equal(s.q,'');s=await next();assert.equal(s.phase,'buzz');s=await call(ids[0],'buzz')
+   assert.equal(s.q,'');s=await next();assert.equal(s.phase,'buzz')
+   if(s.picture){
+    ctx.test=s;assert.ok(vm.runInContext('S=test;stage().includes("/picture?r=")',ctx))
+    ctx.test=await get(ids[0]);assert.ok(vm.runInContext('S=test;stage().includes("ЗНАЕМ!")&&!stage().includes("/picture?r=")',ctx))
+   }
+   s=await call(ids[0],'buzz')
    if(++warm===1){await call(ids[1],'buzz','',{},true);s=await call(ids[2],'buzz');assert.ok(s.tied)}
    if(warm===2)await new Promise(ok=>setTimeout(ok,2020))
    s=warm===2?await get():await next();assert.equal(s.phase,'solo');assert.equal(s.opts,null)
    if(warm===2)assert.equal(s.leader,0)
+   if(s.picture){picture++;await checkImage()}
    const w=ids[2*s.leader];s=await call(w,'answer',correct);assert.equal(s.phase,'result');continue
   }
   if(s.phase==='intro'){s=await next();continue}
@@ -137,7 +179,9 @@ async function main(){
    const id=views.findIndex(a=>a.secret);actors.add(id);s=await call(ids[id],'done');continue
   }
   const p=s.phase,k=s.kind
-  if(s.picture&&p==='play'){picture++;let img=Buffer.from(await (await fetch(base+'/picture')).arrayBuffer());assert.equal(img.readUInt16BE(0),0xffd8)}
+  if(s.picture&&p==='play'){
+   picture++;await checkImage()
+  }
   if(s.mod==='cat')await call(ids[s.opener*2],'answer',correct,{},true)
   let a=p==='judge'?(k==='act'?'1':'000'):k==='number'?'143':k==='poll'?s.opts[0]:correct
   const which=s.mod==='cat'?[2*s.target]:s.mod==='family'||(p==='play'&&k==='poll')?[0,1,2,3,4,5]:[0,2,4]
@@ -149,7 +193,7 @@ async function main(){
  }
  assert.equal(s.phase,'end');assert.equal(stages.size,3);assert.equal(topics.size,39);assert.equal(veto,16)
  assert.deepEqual(teams,[65,65,65]);assert.equal(rounds,extra?212:196);assert.equal(actors.size,extra?6:0)
- assert.equal(Object.keys(mods).length,6);assert.ok(Object.values(mods).every(n=>n===6));assert.ok(picture>=20)
- console.log('PASS',rounds,'results, 6 phones, 36 modifiers, 16 vetoes, demo, recovery, stakes, privacy, rendering')
+ assert.equal(Object.keys(mods).length,6);assert.ok(Object.values(mods).every(n=>n===6));assert.equal(picture,81)
+ console.log('PASS',rounds,'results, 6 phones, 81 images, 13 sounds, 36 modifiers, 16 vetoes, demo, recovery, stakes, privacy, rendering')
 }
 main().catch(e=>{console.error(e.message,e.stack.split('\n').slice(-3));process.exitCode=1}).finally(async()=>{await stop();fs.rmSync(dir,{recursive:true,force:true})});

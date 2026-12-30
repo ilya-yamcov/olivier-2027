@@ -12,12 +12,94 @@ if(location.hash){sessionStorage.setItem('tv',tvKey);history.replaceState(null,'
 let token=tvKey||localStorage.getItem('player')||'',S,stamp='',finish=0,net=0,team=0,sound=true,audioCtx,lock=false,feedback,lastRound='',seq=0;
 function btn(title,op,v='',cls='',disabled=false){return '<button type="button" class="'+cls+'" data-op="'+op+'" data-v="'+esc(v)+'" '+(disabled?'disabled':'')+'>'+title+'</button>'}
 function toast(msg){clearTimeout(feedback);$('#toast').textContent=msg;feedback=setTimeout(()=>$('#toast').textContent='',4000)}
-function ding(win){
- if(!audioCtx||!sound)return;
- const t=audioCtx.currentTime,o=audioCtx.createOscillator(),gain=audioCtx.createGain();
- o.type='sine';o.frequency.value=win?740:450;o.frequency.exponentialRampToValueAtTime(win?1250:320,t+.16);
- gain.gain.setValueAtTime(.09,t);gain.gain.exponentialRampToValueAtTime(.001,t+.31);
- o.connect(gain);gain.connect(audioCtx.destination);o.start();o.stop(t+.32)
+// Short mono effects. Each effect is synthesized once, without network requests.
+const sfxCache=new Map();
+let playing=null;
+function effectSamples(id,rate){
+ const data=new Float32Array(Math.ceil(rate*2.85));
+ let seed=90371,last=0;
+ function add(at,duration,volume,sample,attack=.003,decay=3){
+  let base=Math.round(rate*at),n=Math.floor(rate*duration);
+  for(let i=0;i<n;i++){
+   let t=i/rate,u=i/n;
+   data[base+i]+=volume*Math.min(1,t/attack)*Math.pow(1-u,decay)*sample(t,u);
+  }
+  last=Math.max(last,base+n)
+ }
+ const tau=Math.PI*2;
+ function tone(at,dur,f,g,amp,attack,decay){
+  add(at,dur,amp,(t,u)=>Math.sin(tau*t*(f+(g-f)*u*.5)),attack,decay)
+ }
+ function noise(at,dur,amp,smooth=.52){
+  let low=0;
+  add(at,dur,amp,()=>{seed=(seed*16807)%2147483647;low+=smooth*(seed/1073741824-1-low);return low},.001,2)
+ }
+ function coin(t,f){
+  tone(t,.44,f,f*.996,.24);tone(t,.27,f*1.52,f*1.51,.13);tone(t,.12,f*2.63,f*2.6,.06);noise(t,.024,.1)
+ }
+ function tick(t,a){
+  tone(t,.045,1130,410,a,.001);noise(t,.034,a*.83,.9)
+ }
+ function cash(){
+  noise(0,.1,.4);tone(.02,.15,310,73,.3);
+  [0,.084,.205,.28].forEach((dt,i)=>coin(.095+dt,[1370,1830,1420,2210][i]))
+ }
+ switch(id){
+  case 'bonus':cash();break;
+  case 'loss':
+   for(let i of [0,.26]){tone(i,.41,169-i*120,79,.36,.009,1.3);tone(i,.32,338-i*240,158,.19);noise(i,.16,.13,.29)}break;
+  case 'cat':
+   // A rustling bag and a pitched meow.
+   for(let i of [0,.05,.12])noise(i,.14,.23,.7);
+   for(let h of [1,2,3]){
+    add(.17,.72,.24/h,(t,u)=>Math.sin(tau*h*(402*t+574*t*t-711*t*t*t+1.9*Math.sin(32*t)*u)),.095,1.1)
+   }break;
+  case 'family':
+   for(let v of [0,.39]){tone(v,.17,127,41,.52,.008);tone(v+.145,.15,103,49,.33,.007);noise(v,.085,.12,.19)}
+   coin(.72,1240);break;
+  case 'steal':
+   for(let v of [0,.235,.47]){tone(v,.128,480,862,.19,.012,.7);tone(v+.115,.115,862,480,.18,.005,1.1)}
+   noise(.67,.14,.22);tone(.67,.24,210,61,.38);break;
+  case 'wheel':
+   for(let i=0;i<9;i++)tick(i*.044+.004*i*i,.28);
+   coin(.69,1540);break;
+  case 'spin':
+   for(let i=0;i<31;i++){const u=i/31;tick(2.28*(.34*u+.66*u*u*u),.22+.1*u)}
+   tone(2.33,.27,490,93,.36);coin(2.38,1280);break;
+  case 'veto':noise(0,.18,.33);noise(.073,.21,.23);tick(.14,.32);break;
+  case 'buzz':tone(0,.19,770,770,.27);break;
+  case 'result':tone(0,.24,740,1250,.19);break;
+  case 'stake':noise(0,.28,.2,.3);coin(.14,1065);break;
+  case 'end':cash();for(let i=0;i<37;i++)noise(.31+i*.023,.09,.16,.86);break;
+  default:tick(0,.17)
+ }
+ return data.slice(0,last)
+}
+function silence(){
+ if(playing){playing.stop();playing.disconnect();playing=null}
+}
+function enableAudio(){
+ if(!S.tv||!window.AudioContext)return;
+ try{
+  if(!audioCtx)audioCtx=new window.AudioContext();
+  if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
+ }catch{sound=false}
+}
+function cue(s){
+ silence();
+ if(!s.tv||s.paused||!sound||!audioCtx||s.phase==='lobby')return;
+ const id=['modifier','wager'].includes(s.phase)?s.mod:s.phase;
+ try{
+  if(!sfxCache.has(id)){
+   const raw=effectSamples(id,audioCtx.sampleRate);
+   const buffer=audioCtx.createBuffer(1,raw.length,audioCtx.sampleRate);
+   buffer.getChannelData(0).set(raw);sfxCache.set(id,buffer)
+  }
+  const player=playing=audioCtx.createBufferSource();
+  player.buffer=sfxCache.get(id);player.connect(audioCtx.destination);
+  player.onended=()=>{if(playing===player)playing=null;player.disconnect()};
+  player.start()
+ }catch{sound=false;toast('Звук недоступен. Игра продолжится без него.')}
 }
 async function request(op='state',v='',extra={}){
  if(lock)return;let action=op!=='state';if(action)lock=true;
@@ -34,7 +116,7 @@ async function request(op='state',v='',extra={}){
   const key=[s.rev,s.round,s.id,s.tv,s.paused,s.demo].join('/');
   if(stamp!==key){
    let changed=s.round!==lastRound;stamp=key;lastRound=s.round;
-   if(changed&&s.tv)ding(s.phase==='result');
+   if(s.tv&&(changed||s.paused))cue(s);
    render(changed);
    if(changed)window.scrollTo(0,0);
   }
@@ -131,6 +213,10 @@ function surprise(){
  if(s.phase==='result')note=s.mod==='steal'?who+' забрали '+s.transfer+' у команды '+target:s.mod==='family'?'Оба ответа пары должны быть верными':s.mod==='cat'?'Вопрос достался команде '+target:'Изменение счёта команды '+who+' уже включает сюрприз';
  return '<p><b class="gold">'+mods[s.mod]+'</b> · '+note+'</p>'
 }
+function withImage(s,question){
+ const image=s.picture&&(s.phase!=='buzz'||s.tv)?'<div class="picture"><img alt="Визуальная загадка" data-src="/picture?r='+encodeURIComponent(s.round)+'"></div>':'';
+ return image?'<div class="visual">'+image+'<div class="clue">'+question+'</div></div>':question
+}
 function stage(){
  let s=S,k=s.kind,p=s.phase,control=s.id>=0,can=control&&!s.sent;
  if(p==='wager'){
@@ -148,8 +234,8 @@ function stage(){
  if(p==='board')return board();
  if(p==='veto')return veto();
  if(p==='warm')return '<h2>Пальцы на кнопку!</h2><p>Смотрите на телевизор. Кто нажмёт первым, получит 10 секунд на ответ.</p>';
- if(p==='buzz')return (s.tv?'<h2>'+esc(s.q)+'</h2>':'<h3>Вопрос на телевизоре</h3>')+(s.sent?'<h3>Попытка использована</h3>':s.buzzed?'<h3>Сигнал принят!</h3>':control?btn('ЗНАЕМ!','buzz','','buzzer'):'<p>Жмите кнопку на телефоне. Почти одновременно нажали несколько пар? Игра выберет одну из них случайно.</p>');
- if(p==='solo'&&s.team!==s.leader)return '<h2>'+esc(s.q)+'</h2><h3>Отвечают '+teamName(s.leader)+'</h3><p>'+(s.tied?'Нажатия в пределах 0,2 с. Пару выбрал жребий. ':'')+'При промахе право ответа вернётся в игру.</p>';
+ if(p==='buzz')return withImage(s,(s.tv?'<h2>'+esc(s.q)+'</h2>':'<h3>Вопрос на телевизоре</h3>')+(s.sent?'<h3>Попытка использована</h3>':s.buzzed?'<h3>Сигнал принят!</h3>':control?btn('ЗНАЕМ!','buzz','','buzzer'):'<p>Жмите кнопку на телефоне. Почти одновременно нажали несколько пар? Игра выберет одну из них случайно.</p>'));
+ if(p==='solo'&&s.team!==s.leader)return withImage(s,'<h2>'+esc(s.q)+'</h2><h3>Отвечают '+teamName(s.leader)+'</h3><p>'+(s.tied?'Нажатия в пределах 0,2 с. Пару выбрал жребий. ':'')+'При промахе право ответа вернётся в игру.</p>');
  if(p==='intro')return '<h2>'+esc(s.who)+' показывает</h2><p>Партнёр угадывает. Без слов, звуков и букв. Задание увидит только тот, кто показывает.</p>'+(s.tv?btn('Начать','next'):'');
  if(p==='stake')return '<h3 class="gold">'+topic(s.title)+'</h3><h2>Сколько ставим на финал?</h2><p>Верный ответ прибавит ставку. Ошибка или пропуск её отнимет.</p>'+(can?betInput(s.score[s.team])+btn('Сделать ставку','wager'):s.sent?'<h3>Ставка принята</h3>':'')+progress();
  if(p==='result'){
@@ -162,9 +248,10 @@ function stage(){
  }
  if(p==='judge')return '<h3>Ответ · '+esc(s.solution)+'</h3>'+answers()+'<p>Совпадения зачтутся сами. Отметьте верные варианты с опечатками.</p>'+(can?'<div class="stack">'+s.teams.map((_,t)=>t!==s.team&&s.revealed[t]?'<label><input style="width:auto;min-height:auto" type="checkbox" id="vote'+t+'"> Зачесть '+teamName(t)+'</label>':'').join('')+btn('Подтвердить','judge')+'</div>':'')+progress();
  let info={poll:p==='predict'?'Теперь парой угадайте самый популярный вариант':'Личное голосование. Отвечают все шестеро',join:'Два слова на рисунке склеены общими буквами',number:'Введите целое число. Побеждает ближайшая команда',final:control?'Ваша ставка · '+s.mine:'',blitz:p==='solo'?'Ваша очередь! Выберите один ответ.':'Всего 10 секунд'}[k]||'';
- return (s.mod?surprise():'')+(s.picture?'<div class="picture"><img alt="Визуальная загадка" src="/picture?r='+encodeURIComponent(s.round)+'"><h3>'+esc(s.q)+'</h3></div>':'<h2>'+esc(s.q)+'</h2>')+(info?'<p>'+info+'</p>':'')+
+ const question=(s.mod?surprise():'')+'<h2>'+esc(s.q)+'</h2>'+(info?'<p>'+info+'</p>':'')+
  (s.sent?'<h3 class="ok">✓ Принято</h3>':
- (s.opts?.length?'<div class="choices">'+s.opts.map((o,i)=>{let txt='<i>'+'АБВГ'[i]+'</i>'+esc(o);return can?btn(txt,'answer',o):'<div>'+txt+'</div>'}).join('')+'</div>':can?'<div class="stack"><input id="answer" '+(k==='number'?'inputmode="numeric"':'')+' placeholder="Ответ команды" maxlength="48" autocomplete="off">'+btn('Ответить','send')+'</div>':''))+progress()
+ (s.opts?.length?'<div class="choices">'+s.opts.map((o,i)=>{let txt='<i>'+'АБВГ'[i]+'</i>'+esc(o);return can?btn(txt,'answer',o):'<div>'+txt+'</div>'}).join('')+'</div>':can?'<div class="stack"><input id="answer" '+(k==='number'?'inputmode="numeric"':'')+' placeholder="Ответ команды" maxlength="48" autocomplete="off">'+btn('Ответить','send')+'</div>':''))+progress();
+ return withImage(s,question)
 }
 function render(changed=false){
  const old=changed?[]:[...document.querySelectorAll('input, #slot')].map(e=>[e.id,e.value,e.checked,e===document.activeElement,e.selectionStart]);
@@ -177,7 +264,13 @@ function render(changed=false){
  else if(s.paused)body=s.tv?'<div class="hero"><div class="panel stack"><h2>Пауза</h2><p>Чтобы сменить телефон, снова отсканируй код, выбери своё имя и введи четыре цифры рядом с ним.</p>'+btn('Продолжить','pause')+btn('Завершить игру','reset','','quiet')+'</div>'+joinPanel()+'</div>'+teams():'<div class="stage"><h2>Пауза</h2><p>Пульт подключён</p></div>';
  else body=scores()+(live?'<div class="spread" style="margin-bottom:.8rem"><b class="gold">'+heading+(s.price&&s.kind!=='final'?' · '+s.price:'')+'</b><span class="clock"></span></div>':'')+'<section class="stage">'+stage()+'</section>'+
  (live?'<footer><p>'+Math.max(0,s.num)+' / '+s.total+(s.demo?' · Ты играешь за первую пару':'')+'</p>'+(s.tv&&s.phase!=='intro'?btn(s.phase==='result'?'Дальше →':s.phase==='board'?'Случайный вопрос':s.phase==='veto'?'Убрать случайную тему':'Завершить этап','next','','quiet'):'')+(s.demo?btn('Выйти из демо','reset','','quiet'):'')+'</footer>':'');
+ const prior=$('.picture img');
  root.innerHTML=header+body;
+ const current=$('.picture img');
+ if(current){
+  if(prior&&prior.dataset.src===current.dataset.src)current.replaceWith(prior);
+  else current.src=current.dataset.src;
+ }
  if($('#art'))artwork();if($('#qr'))paintQR(s.urls[net]||s.urls[0]);
  for(let [id,v,c,f,pos] of old){
   const el=document.getElementById(id);if(!el)continue;el.value=v;el.checked=c;
@@ -191,12 +284,12 @@ function clock(){
 root.onchange=e=>{if(e.target.id==='network'){net=+e.target.value;paintQR(S.urls[net])}};
 root.onclick=e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return;
- if(S.tv&&!audioCtx&&window.AudioContext)audioCtx=new AudioContext();
+ if(S.tv)enableAudio();
  let {op,v}=b.dataset;
  if(op==='speed'){speed=!speed;render();return}
  if(op==='team'){team=+v;render();return}
  if(op==='full'){(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast('Используй F11'));return}
- if(op==='sound'){sound=!sound;render();return}
+ if(op==='sound'){sound=!sound;if(sound)cue({...S,phase:'result'});else silence();render();return}
  if(op==='actingOn'){actingOn=!actingOn;render();return}
  if(op==='extras'){extras=!extras;render();return}
  if(op==='ban'){
