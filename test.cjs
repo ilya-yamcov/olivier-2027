@@ -98,6 +98,7 @@ async function main(){
  const old=ids[1];ids[1]=(await call('','recover','1',{pin:s.users[1].pin})).token
  assert.equal((await call(old)).id,-1);s=await call(host,'pause')
  let mods={},teams=[0,0,0],veto=0,stages=new Set(),actors=new Set(),picture=0,topics=new Set(),correct,prev,nextExpected,rolls=0,first=true,warm=0;
+ const professions=['it','med','vet'],seen=new Set(),points=professions.map(()=>[0,0,0])
  for(let it=0;it<1400&&s.phase!=='end';it++){
   if(s.phase==='board'){
    assert.equal(s.board.length,65)
@@ -107,6 +108,15 @@ async function main(){
    if(i===65)await call(ids[2*s.turn],'pick','0',{},true)
    s=await call(ids[2*s.turn],'pick',i)
    assert.equal(s.solution,'');assert.equal(s.revealed,null)
+   if(i%65>=60){
+    const field=professions.indexOf(s.title)
+    assert.ok(field>=0&&!s.mod&&s.phase==='play')
+    const source=rows.find(([key])=>key.startsWith(s.title+':'+(i%5+1)*100+':'))
+    assert.ok(source&&source[1]===s.q&&!seen.has(s.q)&&s.picture)
+    seen.add(s.q)
+    correct=source[2]
+    points[field][s.stage-1]+=s.price
+   }
    if(s.mod)mods[s.mod]=(mods[s.mod]||0)+1
    continue
   }
@@ -146,6 +156,7 @@ async function main(){
   }
   if(s.phase==='result'){
    rounds++;assert.equal(s.num,rounds);assert.ok(s.score.every(n=>n>=0));assert.ok(s.solution)
+   if(professions.includes(s.title))assert.ok(s.delta.every(d=>d===s.price))
    if(s.mod){
     let delta=[s.price,s.price,s.price]
     if(s.mod==='cat')delta=delta.map((d,t)=>t===s.target?d:0)
@@ -167,8 +178,9 @@ async function main(){
    }
    s=await call(ids[0],'buzz')
    if(++warm===1){await call(ids[1],'buzz','',{},true);s=await call(ids[2],'buzz');assert.ok(s.tied)}
-   if(warm===2)await new Promise(ok=>setTimeout(ok,2020))
-   s=warm===2?await get():await next();assert.equal(s.phase,'solo');assert.equal(s.opts,null)
+   // Let the server close its 200 ms tie window before reading the result.
+   await new Promise(ok=>setTimeout(ok,warm===2?2020:250))
+   s=await get();assert.equal(s.phase,'solo');assert.equal(s.opts,null)
    if(warm===2)assert.equal(s.leader,0)
    if(s.picture){picture++;await checkImage()}
    const w=ids[2*s.leader];s=await call(w,'answer',correct);assert.equal(s.phase,'result');continue
@@ -193,6 +205,8 @@ async function main(){
  }
  assert.equal(s.phase,'end');assert.equal(stages.size,3);assert.equal(topics.size,39);assert.equal(veto,16)
  assert.deepEqual(teams,[65,65,65]);assert.equal(rounds,extra?212:196);assert.equal(actors.size,extra?6:0)
+ assert.equal(seen.size,15);for(const perRound of points)assert.deepEqual(perRound,[500,1000,1500])
+ console.log('PASS 15 distinct profession questions, 500/1000/1500 points per field')
  assert.equal(Object.keys(mods).length,6);assert.ok(Object.values(mods).every(n=>n===6));assert.equal(picture,81)
  console.log('PASS',rounds,'results, 6 phones, 81 images, 13 sounds, 36 modifiers, 16 vetoes, demo, recovery, stakes, privacy, rendering')
 }

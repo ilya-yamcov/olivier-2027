@@ -14,7 +14,7 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 public class Card {
- public string kind,q,answer,title,mod;
+ public string kind,q,answer,title,mod,boardTitle;
  public string[] opts;
  public int value,pic;
 }
@@ -77,6 +77,25 @@ class Show {
  static bool Free(int i){
   return i>=Offset&&i<Offset+65&&!g.used.Contains(i);
  }
+ static void BalanceProfessions(){
+  // Keep the five difficulty columns. The three price bundles each cost
+  // five units: 1+4, 2+3, or 5. Rotate each bundle through all professions.
+  var topics=Mix(new[]{"it","med","vet"});
+  var rows=topics.Select(k=>g.board.Where(c=>c.title==k).ToArray()).ToArray();
+  Check(rows.All(row=>row.Length==5));
+  int[] bundle={0,1,1,0,2};
+  int direction=rand.Next(2)==0?1:2;
+  string[] names={"Сборная смена","Рабочий момент","Кто тут профи?"};
+  for(int round=0;round<3;round++){
+   for(int col=0;col<5;col++){
+    int slot=round*65+60+col;
+    var card=rows[(bundle[col]+round*direction)%3][col];
+    card.value=100*(round+1)*(col+1);
+    card.boardTitle=names[round];
+    g.board[slot]=card;
+   }
+  }
+ }
  static void Build(string extras,string actingOn){
   g.extras=extras=="on";g.actingOn=actingOn=="on";
   var pool=Read(g.demo?"demo":"party").Split('\n').Where(x=>x.Trim()!="").Select(line=>{
@@ -92,8 +111,9 @@ class Show {
    }
   }
   Check(g.board.Count==195&&g.finals.Count>1);
+  if(!g.demo)BalanceProfessions();
   for(int round=0;round<3;round++){
-   var cells=Mix(g.board.Skip(65*round).Take(65).Where(c=>c.kind=="quiz"));
+   var cells=Mix(g.board.Skip(65*round).Take(65).Where(c=>c.kind=="quiz"&&c.boardTitle==null));
    string[] mods={"bonus","loss","cat","family","steal","wheel"};
    for(int i=0;i<12;i++)cells[i].mod=mods[i%6];
   }
@@ -350,7 +370,7 @@ class Show {
     title=c==null?"":c.title,veto=phase=="veto"?g.finals.Select(x=>x.title).ToArray():null,g.removed,g.rev,phase,g.paused,g.teams,g.score,g.turn,g.used,g.delta,g.ready,round=Round(),
     ms=g.paused?g.remaining:Math.Max(0,g.end-Now),urls=tv?addresses:null,
     users=g.players.Select((p,i)=>new{p.name,p.team,pin=tv&&g.paused?Pin(i):""}).ToArray(),
-    board=phase=="board"?g.board.Skip(Offset).Take(65).Select(x=>new{x.kind,x.title,x.value}).ToArray():null,
+    board=phase=="board"?g.board.Skip(Offset).Take(65).Select(x=>new{x.kind,title=x.boardTitle??x.title,x.value}).ToArray():null,
     kind=c==null?"":c.kind,q=visible&&(phase!="buzz"||tv)?c.q:"",opts=visible&&phase!="buzz"&&(phase!="solo"||team==g.leader)?c.opts:null,price=c==null?0:c.value,
     who=actor?Actor().name:"",acting=actor?Actor().team:-1,secret,
     cap=phase=="wager"?Cap:0,spin=phase=="spin"?g.spin:-1,choice=phase=="spin"?At(g.answers,g.opener):"",solution=result||judge||phase=="spin"?g.solution:"",
