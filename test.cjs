@@ -4,6 +4,7 @@ const exe=path.join(dir,'Olivier.exe');fs.copyFileSync(path.resolve('Olivier.exe
 const extra=process.argv.includes('--extras')||process.argv.includes('--audio');
 let game,base,host,ids=[],s,rounds=0;
 const ctx=vm.createContext({location:{hash:''},sessionStorage:{getItem(){}},localStorage:{getItem(){}},document:{querySelector(){return {}},querySelectorAll(){return []}},console});
+vm.runInContext(fs.readFileSync('host.js','utf8'),ctx)
 vm.runInContext(fs.readFileSync('app.js','utf8').split('async function poll()')[0],ctx);
 function checkUI(s){ctx.test=s;let html=vm.runInContext('S=test;S.phase==="lobby"?lobby():scores()+stage()',ctx);assert.ok(!html.includes('undefined'))}
 async function boot(){
@@ -69,8 +70,73 @@ async function checkImage(){
    const img=Buffer.from(await (await fetch(base+'/picture')).arrayBuffer())
    assert.equal(img.readUInt16BE(0),0xffd8)
 }
+async function testPresenter(){
+ const transcript=vm.runInContext('lines',ctx)
+ assert.ok(transcript.length>=150)
+ assert.equal(new Set(transcript).size,transcript.length)
+ assert.deepEqual(Array.from(vm.runInContext('Object.values(takes).flat()',ctx)).sort((a,b)=>a-b),Array.from(transcript,(_,i)=>i))
+ const bank=fs.readFileSync('voice.dat')
+ assert.equal(bank.readUInt32LE(0),transcript.length)
+ for(let i=0;i<transcript.length;i++){
+  const start=bank.readUInt32LE(4+i*4),end=bank.readUInt32LE(8+i*4)
+  assert.ok(end<=bank.length&&end-start>12000)
+  const clip=bank.subarray(start,end)
+  assert.ok(clip.some(x=>x>200)&&clip.some(x=>x<55))
+  if([0,24,transcript.length-1].includes(i)){
+   const r=await fetch(base+'/voice/'+i)
+   assert.equal(r.status,200)
+   assert.ok(Buffer.from(await r.arrayBuffer()).equals(clip))
+  }
+ }
+ assert.equal((await fetch(base+'/voice/'+transcript.length)).status,404)
+ assert.equal((await fetch(base+'/voice.dat')).status,404)
+ assert.ok((await (await fetch(base+'/host.js')).text()).includes('function drawComic'))
+ const report=vm.runInContext(`(()=>{
+  const a=scriptFor(false),d=scriptFor(true);
+  speed=false;extras=true;actingOn=true;const b=scriptFor(false);
+  speed=true;extras=false;actingOn=false;
+  const bits=[a.includes(takes.fast[0]),!a.includes(takes.extra[0]),b.includes(takes.slow[0]),b.includes(takes.extra[0]),b.includes(takes.mime[0]),d.includes(takes.demo[0])];
+  for(let k=1;k<=3;k++){
+   let l=chooseLine('cat',k),r=chooseLine('cat',k);
+   bits.push(l!==r&&takes.cat.slice(2*k-2,2*k).includes(l)&&chooseLine('cat',k)===undefined)
+  }
+  resetComic();
+  const state={kind:'quiz',score:[600,600,600],delta:[100,100,100],stage:1,num:1};
+  bits.push(resultJoke(state)==='all1',resultJoke({...state,mod:'loss'})==='');
+  bits.push(resultJoke({...state,score:[600,700,500],delta:[0,200,0]})==='lead')
+  resetComic();
+  return bits.every(Boolean)
+ })()`,ctx)
+ assert.ok(report)
+ const ui=vm.createContext({location:{hash:''},sessionStorage:{getItem(){}},localStorage:{getItem(){},setItem(){}},
+  document:{querySelector:q=>q==='#root'?{}:null,querySelectorAll:()=>[]},
+  window:{scrollTo(){}},requestAnimationFrame:()=>1,AbortController,setTimeout:()=>1,clearTimeout(){}})
+ vm.runInContext(fs.readFileSync('host.js','utf8')+'\n'+fs.readFileSync('app.js','utf8').split('async function poll()')[0],ui)
+ const smoke=vm.runInContext(`(()=>{
+  const press=(op,v='')=>root.onclick({target:{closest:()=>({dataset:{op,v}})}});
+  let started='';request=op=>{started=op};
+  S={phase:'lobby',tv:true,users:[],teams:['A','B','C'],urls:['/'],round:'lobby'};
+  react(S);render();press('welcome');
+  if(!root.innerHTML.includes(lines[0]))return false;
+  press('speech','next');press('speech','hold');
+  if(speech||opening.i!==1)return false;
+  press('speech','first');press('speech','skip');
+  if(opening||started)return false;
+  press('start');if(started)return false;
+  press('speech','skip');if(started!=='start')return false;
+  Object.assign(S,{stage:3,phase:'modifier',round:'mod',mod:'cat',target:-1,opener:0,team:-1,score:[600,500,700]});
+  react(S);render();const saved=speech;react(S);
+  if(!saved||saved!==speech||!root.innerHTML.includes('broadcast'))return false;
+  S.phase='play';S.round='play';react(S);render();
+  if(speech||caption)return false;
+  S.tv=false;S.id=1;S.team=0;render();
+  return !root.innerHTML.includes('id="comic"')
+ })()`,ui)
+ assert.ok(smoke)
+}
 async function main(){
  await boot()
+ await testPresenter()
  for(let p of ['party.txt','audio','picture'])assert.equal((await fetch(base+'/'+p)).status,404)
  s=await get();assert.equal(s.phase,'lobby');assert.ok(s.tv)
  s=await call(host,'demo');assert.equal(s.board.length,65)

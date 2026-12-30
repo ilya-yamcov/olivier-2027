@@ -408,10 +408,23 @@ class Show {
      catch(Exception ex){Console.WriteLine(ex.GetType().Name);data="{\"error\":\"Ошибка сервера. Проверьте запись в папку игры\"}";}
     }
     Send(s,"application/json",Encoding.UTF8.GetBytes(data));
-   }else if(path=="/"||path=="/app.js"||path=="/style.css"||path=="/qr.js"){
+   }else if(path=="/"||path=="/host.js"||path=="/app.js"||path=="/style.css"||path=="/qr.js"){
     string type=path=="/"?"text/html":path.EndsWith("js")?"text/javascript":"text/css";
     Send(s,type+"; charset=utf-8",Encoding.UTF8.GetBytes(Read(path=="/"?"index.html":path.Substring(1))));
-    }else if(path=="/picture"){
+    }else if(local&&path.StartsWith("/voice/")){
+    int index;
+    if(int.TryParse(path.Substring(7),out index)&&index>=0){
+     using(var reader=new BinaryReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("voice"))){
+      if(index<reader.ReadInt32()){
+       reader.BaseStream.Position=4L+index*4L;
+       int start=reader.ReadInt32(),end=reader.ReadInt32();
+       reader.BaseStream.Position=start;
+       Send(s,"application/octet-stream",reader.ReadBytes(end-start));return;
+      }
+     }
+    }
+    Send(s,"text/plain",new byte[0],404);
+   }else if(path=="/picture"){
     int pic;lock(gate){pic=g.card==null||g.phase=="wager"||g.phase=="spin"||g.phase=="modifier"||g.phase=="stake"||g.phase=="warm"?0:g.card.pic;}
     if(pic>0)Send(s,"image/jpeg",Convert.FromBase64String(illustrations[pic-1]));else Send(s,"text/plain",new byte[0],404);
    }else Send(s,"text/plain",new byte[0],404);

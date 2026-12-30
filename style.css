@@ -70,3 +70,43 @@ main:not(.mobile):has(.visual) footer{margin-top:.65rem}
 .mobile .visual .choices>*{padding:.52rem .7rem;min-height:2.75rem}
 @media(max-width:950px){.visual{grid-template-columns:1fr}.visual .picture img{max-height:36vh}}
 @media(max-height:760px) and (min-width:950px){.visual .clue{gap:.4rem}.stage:has(.visual){padding:.66rem}}
+
+/* TV-only presenter. Keep all 65 cells available at the same scale. */
+header>.row{flex:none}
+header .presenter{display:flex;min-width:0;gap:.45rem;align-items:center;font-weight:700;line-height:1.13;font-size:clamp(.77rem,1.9vh,.95rem);text-wrap:balance}
+header .presenter canvas{height:5.7vh;width:6vh;flex:none}
+header .presenter b{font-size:.76rem}
+header .presenter b:before{display:none}
+.phase-board:not(.mobile) header .quiet{min-height:0;padding:.58vh .62rem;font-size:min(.84rem,1.9vh)}
+.broadcast,.curtain{display:grid;grid-template-columns:minmax(0,27fr) minmax(0,73fr);gap:1.1rem;align-items:stretch}
+.broadcast .presenter{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.5rem}
+.broadcast canvas{display:block;width:min(100%,29vh);aspect-ratio:21/20}
+.broadcast .presenter>div{color:var(--ink);background:var(--cream);padding:.94rem 1.15rem;border-radius:1rem;font-weight:750;line-height:1.26;font-size:clamp(1rem,2.7vh,1.3rem);position:relative;text-wrap:pretty}
+.broadcast .presenter>div:before{position:absolute;content:"";bottom:99%;left:44%;border:solid transparent .62rem;border-bottom-color:var(--cream)}
+.broadcast .stage{align-content:center;min-width:0;gap:1rem;padding:1.4rem}
+.broadcast .answer{overflow-wrap:anywhere}
+.broadcast .res .spread{gap:.65rem}
+.wheelWait{animation:reveal 2.35s steps(1,end)}
+.curtain{grid-template-columns:minmax(0,40fr) minmax(0,60fr);background:#103638;border:1px solid var(--line);border-radius:1.65rem;overflow:hidden;min-height:66vh;gap:0}
+.spotlight{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;background:repeating-conic-gradient(from 6deg at 50% 49%,transparent 0deg 11deg,#ffc07118 11deg 22deg),linear-gradient(145deg,#b92e28,#fb6136)}
+.spotlight canvas{width:min(100%,55vh);display:block}
+.spotlight b{color:var(--ink);background:var(--gold);font:italic 900 2.1rem/1.1 Georgia,serif;padding:.25rem 1.55rem .5rem;transform:rotate(-5deg);border-radius:.5rem;box-shadow:0 .23rem #992620}
+.monologue{padding:clamp(1.2rem,4vw,4rem);display:flex;flex-direction:column;justify-content:center;gap:1rem}
+.monologue .kicker{margin:0}
+.monologue h2{flex:1;display:grid;align-items:center;font-size:clamp(1.4rem,4.7vh,2.55rem);text-wrap:balance;line-height:1.16;animation:appear .24s ease-out}
+.monologue .row{flex-wrap:wrap}
+.monologue .row button:last-child{margin-left:auto}
+.beats{display:flex;gap:.25rem;margin:1vh 0}
+.beats i{flex:1;height:.28rem;background:var(--line);border-radius:1rem}
+.beats .lit{background:var(--gold)}
+@media(max-width:950px){
+ header:has(.presenter){flex-wrap:wrap}
+ .curtain,.broadcast{grid-template-columns:1fr}
+ .spotlight{padding:.75rem;flex-direction:row}
+ .spotlight canvas{width:26vh;max-width:48%}
+ .spotlight b{font-size:1.35rem}
+ .broadcast .presenter{flex-direction:row}
+ .broadcast canvas{width:22%}
+ .broadcast .presenter>div:before{display:none}
+ .phase-board:not(.mobile) header{height:auto}
+}
