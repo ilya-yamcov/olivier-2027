@@ -8,3 +8,6 @@ dist/
 *.bak
 *.tmp
 
+
+
+party-v2.json*

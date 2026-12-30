@@ -1,10 +1,15 @@
 const $=s=>document.querySelector(s),root=$('#root');
-const titles={quiz:'Эрудиция',join:'Шлакоблокунь',retro:'Назад в 2007',movie:'Кино по деталям',truth:'Правда или бред',hot:'Взрослые 18+',box:'Чёрный ящик',blitz:'Блиц',music:'Музыкальный тур',poll:'Большинство',number:'Ближе всех',act:'Пантомима',fortune:'Фортуна',final:'Ва-банк'};
+const titles={poll:'Большинство',number:'Ближе всех',act:'Пантомима'};
+const topics={"join":"Шлакоблокунь","bad":"Бюро плохих переводов","explain":"Объясняю как могу","emoji":"Угадай по эмодзи","salad":"Салатовая экспертиза","gift":"Подарок от бывшего","box":"Чёрный ящик","school":"Школьная программа","retro":"Верните мой 2007-й","club":"Компьютерный клуб","build":"Секс или стройка?","mind":"Испорченный разум","it":"У меня локально работает","literal":"Нейросеть ебанулась","dad":"Батя в интернете","anti":"Антонимы на минималках","double":"Два в одном","film":"Ирония судьбы","jan":"Первое января","truth":"Правда или пиздёж","early":"Кто раньше?","meme":"Мемология","movie":"Кино по деталям","bed":"Постельный режим","friend":"Мы просто друзья","med":"Есть кто-нибудь из врачей?","zoom":"Что за хрень?","invent":"Гений или выдумка?","price":"Без мам, пап и кредитов","gender":"Поменяли пол","santa":"Пьяный Дед Мороз","glass":"Что в бокале?","link":"Что общего?","math":"Математика навеселе","ad":"Рекламная пауза","vk":"Легенды ВКонтакте","word":"Неприличная этимология","bar":"Минздрав предупреждал","vet":"Лапы, провода и тревога","scan":"Есть пробитие","story":"Что было дальше?","law":"А так можно было?","cover":"Под шубой","tv":"Голубой огонёк","world":"А у них как?","tree":"Ёлки-палки","logic":"Логика вышла из чата","geo":"Где мы вообще?","genius":"Великие двоечники","clue":"Пять подсказок","flag":"Чей это флаг?","body":"Человеческий организм","time":"Убийца времени","mtv":"MTV и МУЗ-ТВ","illusion":"Показалось","black":"Чёрный юмор","d0":"Склей слова","d1":"Картинки","d2":"Сколько всего?","d3":"Счёт в уме","d4":"Гости","d5":"Подарочная","d6":"Чёрный ящик","d7":"Блиц","d8":"Назад в 2007","d9":"Перемена","d10":"18+","d11":"Разминка","d12":"Команда","d13":"Склей слова · 2","d14":"Картинки · 2","d15":"Сколько всего? · 2","d16":"Счёт в уме · 2","d17":"Гости · 2","d18":"Подарочная · 2","d19":"Чёрный ящик · 2","d20":"Блиц · 2","d21":"Назад в 2007 · 2","d22":"Перемена · 2","d23":"18+ · 2","d24":"Разминка · 2","d25":"Команда · 2","d26":"Склей слова · 3","d27":"Картинки · 3","d28":"Сколько всего? · 3","d29":"Счёт в уме · 3","d30":"Гости · 3","d31":"Подарочная · 3","d32":"Чёрный ящик · 3","d33":"Блиц · 3","d34":"Назад в 2007 · 3","d35":"Перемена · 3","d36":"18+ · 3","d37":"Разминка · 3","d38":"Команда · 3"};
+const topic=k=>esc(topics[k]||k);
+const groups=['Угарные','Новый год','Интеллект','Ностальгия','18+','Профессии'];
+let extras=false,actingOn=false;
+const mods={cat:'Кот в мешке',steal:'Ограбление',bonus:'Премия +1000',loss:'Штраф −1000',family:'Семейный подряд'};
 const esc=s=>String(s??'').replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';');
 let speed=true;
 let tvKey=location.hash.slice(1)||sessionStorage.getItem('tv')||'';
 if(location.hash){sessionStorage.setItem('tv',tvKey);history.replaceState(null,'','/')}
-let token=tvKey||localStorage.getItem('player')||'',S,stamp='',finish=0,net=0,team=0,sound=true,audioCtx,music,lock=false,feedback,lastRound='',seq=0;
+let token=tvKey||localStorage.getItem('player')||'',S,stamp='',finish=0,net=0,team=0,sound=true,audioCtx,lock=false,feedback,lastRound='',seq=0;
 function btn(title,op,v='',cls='',disabled=false){return '<button type="button" class="'+cls+'" data-op="'+op+'" data-v="'+esc(v)+'" '+(disabled?'disabled':'')+'>'+title+'</button>'}
 function toast(msg){clearTimeout(feedback);$('#toast').textContent=msg;feedback=setTimeout(()=>$('#toast').textContent='',4000)}
 function ding(win){
@@ -19,39 +24,22 @@ async function request(op='state',v='',extra={}){
  const n=++seq;
  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),4500);
  try{
-  let res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,v:String(v),token,round:S?.round||'',speed:speed?'on':'off',bet:'0',...extra}),signal:ctrl.signal});
+  let res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,v:String(v),token,round:S?.round||'',speed:speed?'on':'off',extras:extras?'on':'off',actingOn:actingOn?'on':'off',bet:'0',...extra}),signal:ctrl.signal});
   let s=await res.json();if(n!==seq)return;
   if(s.error){toast(s.error);return}
   if(s.token){token=s.token;localStorage.setItem('player',token);stamp='';return}
   if(tvKey&&!s.tv){sessionStorage.removeItem('tv');tvKey='';token=localStorage.getItem('player')||'';toast('Открой табло по ссылке из окна игры');return}
   if(!s.tv&&s.id<0&&token){localStorage.removeItem('player');token=''}
   S=s;finish=Date.now()+s.ms;
-  const key=[s.rev,s.round,s.id,s.tv,s.paused,s.demo,s.tracks].join('/');
+  const key=[s.rev,s.round,s.id,s.tv,s.paused,s.demo].join('/');
   if(stamp!==key){
    let changed=s.round!==lastRound;stamp=key;lastRound=s.round;
-   if(changed&&music){music.pause();music=null}
    if(changed&&s.tv)ding(s.phase==='result');
    render(changed);
    if(changed)window.scrollTo(0,0);
   }
-  if(music&&(!s.audio||s.phase!='play'||s.paused||!sound)){music.pause();music=null}
-  if(s.tv&&s.audio&&s.phase==='play'&&!s.paused&&sound&&!music)playTrack()
  }catch(err){console.warn(err);toast('Нет связи с игрой. Переподключаемся…')}
  finally{clearTimeout(timeout);if(action){lock=false;setTimeout(()=>request(),60)}}
-}
-function playTrack(){
- if(music)music.pause();
- const current=music=new Audio('/audio?r='+encodeURIComponent(S.round));
- current.preload='auto';
- current.addEventListener('error',()=>toast('Не удалось открыть MP3. Нажми «Подсказка»'));
- current.addEventListener('loadedmetadata',()=>{
-  if(current!==music||!sound||S.paused)return;
-  let start=Number.isFinite(current.duration)?Math.min(50,Math.max(0,Math.min(current.duration-9,current.duration*.29))):0;
-  current.currentTime=start;
-  current.addEventListener('playing',()=>setTimeout(()=>current.pause(),8000),{once:true});
-  current.addEventListener('timeupdate',()=>{if(current.currentTime>=start+8)current.pause()});
-  current.play().catch(()=>toast('Нажми «Включить трек» на табло'))
- },{once:true});
 }
 function artwork(){
  const c=$('#art'),x=c.getContext('2d');x.scale(2,2);
@@ -87,8 +75,8 @@ function teams(){
  }).join('')+'</div>'
 }
 function lobby(){
- if(S.tv)return '<div class="hero"><div class="poster"><div class="kicker">Новогоднее шоу &nbsp; ✦ &nbsp; 2027</div><h1>ОЛИВЬЕ<span>на</span><em>МИЛЛИОН</em></h1><canvas id="art" width="840" height="800"></canvas><div class="cap">3 команды<br>6 игроков</div></div>'+joinPanel()+'</div>'+teams()+'<p style="margin-top:.7rem">Музыка · '+S.tracks+'/20 MP3. '+(S.tracks===20?'Оба сета готовы.':'Для недостающих треков включатся вопросы без звука.')+'</p>'+
- '<footer><div class="row">'+btn('Репетиция с ботами','demo','','quiet',!!S.users.length)+btn('Правила','rules','','quiet')+btn(speed?'Блиц · кнопка':'Блиц · все','speed','','quiet')+'</div><div class="row"><p>'+S.users.length+' из 6 в сборе</p>'+btn('Начать игру  →','start','','big',S.users.length!==6)+'</div></footer>';
+ if(S.tv)return '<div class="hero"><div class="poster"><div class="kicker">Новогоднее шоу &nbsp; ✦ &nbsp; 2027</div><h1>ОЛИВЬЕ<span>на</span><em>МИЛЛИОН</em></h1><canvas id="art" width="840" height="800"></canvas><div class="cap">3 команды<br>6 игроков</div></div>'+joinPanel()+'</div>'+teams()+
+ '<footer><div class="row">'+btn('Репетиция с ботами','demo','','quiet',!!S.users.length)+btn('Правила','rules','','quiet')+btn(speed?'Блиц · кнопка':'Блиц · все','speed','','quiet')+btn('Опросы и числа '+(extras?'✓':'＋'),'extras','',extras?'selected':'quiet')+btn('Пантомима '+(actingOn?'✓':'＋'),'actingOn','',actingOn?'selected':'quiet')+'</div><div class="row"><p>'+S.users.length+' из 6 в сборе</p>'+btn('Начать игру  →','start','','big',S.users.length!==6)+'</div></footer><p class="format">3 × 65 вопросов · 36 сюрпризов, включая Фортуну, в ячейках · финал. Дополнительные конкурсы включаются отдельно.</p>';
  if(S.id>=0)return '<div class="stage"><div class="kicker">Ты в игре!</div><h2>'+esc(S.users[S.id].name)+'</h2><h3>'+teamName(S.team)+'</h3><p>На связи '+S.users.length+' из 6. Оставь эту вкладку открытой.</p>'+btn('Правила','rules','','quiet')+'</div>';
  if(S.demo)return '<p>Сейчас идёт репетиция на ноутбуке.</p>';
  if(S.phase!=='lobby')return '<div class="stack"><h2>Вернуться в игру</h2><p>Поставьте игру на паузу с ноутбука. Рядом с твоим именем появится код.</p><select id="slot">'+S.users.map((u,i)=>'<option value="'+i+'">'+esc(u.name)+'</option>').join('')+'</select><input id="pin" inputmode="numeric" placeholder="Код из 4 цифр">'+btn('Вернуться','recover')+'</div>';
@@ -97,54 +85,98 @@ function lobby(){
  return '<div class="stack"><h2>Выбери команду</h2>'+S.teams.map((name,t)=>btn(esc(name)+' · '+counts[t]+'/2','team',t,team==t?'selected':'quiet',counts[t]==2)).join('')+
  (team<0?'<p>Все места заняты. На табло можно убрать лишнего игрока.</p>':'<label>Твоё имя<input id="name" maxlength="18" placeholder="Как тебя зовут?"></label>'+(counts[team]===0?'<label>Название команды<input maxlength="22" id="label" placeholder="'+esc(S.teams[team])+'"></label>':'')+btn('Войти в игру','join'))+'</div>'
 }
-function scores(){return '<div class="scores '+(S.kind==='fortune'&&S.phase==='result'?'delayed':'')+'">'+S.teams.map((n,t)=>'<div class="score t'+t+'"><span>'+esc(n)+'</span><strong>'+S.score[t]+'</strong></div>').join('')+'</div>'}
+function scores(){return '<div class="scores '+(S.phase==='spin'?'delayed':'')+'">'+S.teams.map((n,t)=>'<div class="score t'+t+'"><span>'+esc(n)+'</span><strong>'+S.score[t]+'</strong></div>').join('')+'</div>'}
 function board(){
- let n=S.columns||5;
- return '<h3>Выбирают '+teamName(S.turn)+'</h3><div class="board" style="--cols:'+n+'">'+S.board.map((c,i)=>(i%n===0?'<b>'+titles[c.kind]+'</b>':'')+(S.used.includes(i)?'<span class="used">✓</span>':btn(c.value,'pick',i,'',!S.demo&&S.turn!==S.team))).join('')+'</div><p>Первый ответ пары идёт в зачёт. Блиц '+(S.speed?'играем на скорость.':'играем все вместе.')+'</p>'
+ const mine=S.demo||S.turn===S.team;
+ const rows=Array.from({length:13},(_,r)=>{
+  let cells=S.board.slice(5*r,5*r+5),group=[0,0,0,0,1,1,2,2,3,3,4,4,5][r];
+  let closed=cells.every((_,j)=>S.used.includes(S.offset+5*r+j));
+  return '<div class="topic group'+group+(closed?' closed':'')+'"><b><small>'+groups[group]+'</small>'+topic(cells[0].title)+(cells[0].kind==='blitz'?' ⚡':'')+'</b>'+cells.map((c,j)=>{
+   const id=S.offset+5*r+j;
+   return S.used.includes(id)?'<span class="used">✓</span>':btn(c.value,'pick',id,'',!mine)
+  }).join('')+'</div>'
+ }).join('');
+ return '<div class="spread turn"><h3>'+(S.demo?'Выбери вопрос':mine?'Ваш ход':'Выбирают '+teamName(S.turn))+'</h3><b>'+S.progress+' / 65</b></div><div class="board">'+rows+'</div>'+(S.demo?'<div class="preview">'+(S.stage<3?btn('Следующий раунд','preview','stage','quiet'):'')+btn('Финал','preview','final','quiet')+Object.entries({...mods,wheel:'Фортуна'}).map(([v,n])=>btn(n,'preview',v,'quiet')).join('')+'</div>':'')
+}
+function veto(){
+ const mine=S.team===S.turn;
+ return '<h3>'+(mine?'Уберите одну тему':'Вычёркивают '+teamName(S.turn))+' · осталось '+S.veto.length+'</h3>'+
+ '<p>'+(S.removed?'Вычеркнули «'+topic(S.removed)+'». ':'')+'Последняя тема достанется всем. По таймеру игра вычеркнет случайную.</p>'+
+ '<div class="veto">'+S.veto.map((title,i)=>mine?btn('× &nbsp;'+topic(title),'ban',i,'quiet'):'<div>'+topic(title)+'</div>').join('')+'</div>'
 }
 function wheel(){return '<div class="wheelbox"><div class="wheel '+(S.spin>=0?'spin':'')+'" style="--angle:'+(1440-(S.spin+.5)*360/37)+'deg"></div></div>'}
 function betInput(max){return '<label>Ставка от 0 до '+max+'<input id="amount" type="number" inputmode="numeric" min="0" max="'+max+'" value="'+Math.min(100,max)+'"></label>'}
 function progress(){
+ if(S.mod==='family')return '<p>Ответили '+S.submitted.length+' из 6</p>';
+ if(S.mod==='cat')return '<p>Отвечают только '+teamName(S.target)+'</p>';
  let poll=S.kind==='poll'&&S.phase==='play';
  return '<div class="line">'+(poll?'<span class="pill">Проголосовали '+S.submitted.length+' / 6</span>':S.teams.map((_,t)=>'<span class="pill">'+teamName(t)+(S.submitted.includes(t)?' ✓':' ···')+'</span>').join(''))+'</div>'
 }
 function answers(){return '<div class="res stack">'+S.teams.map((_,t)=>'<div class="spread">'+teamName(t)+'<b>'+esc(S.revealed[t]||'Пропуск')+'</b>'+(S.phase==='result'?'<strong class="'+(S.delta[t]<0?'danger':'ok')+'">'+(S.delta[t]>0?'+':'')+S.delta[t]+'</strong>':'')+'</div>').join('')+'</div>'}
+function surprise(){
+ if(S.mod==='wheel')return S.transfer?'<p>Фортуна · '+teamName(S.opener)+' '+(S.transfer>0?'+':'')+S.transfer+' уже в счёте</p>':'';
+ const s=S,who=teamName(s.opener),target=s.target<0?'':teamName(s.target);
+ let note={
+  family:'Каждый отвечает со своего телефона. Оба в паре ответили верно? Получаете '+(s.price*2)+' очков. Иначе 0.',
+  cat:target?'Отвечают только '+target:who+' передают вопрос соперникам. Только выбранная пара сможет ответить.',
+  steal:target?who+' могут забрать ещё до '+s.price+' у команды '+target:who+' выбирают соперника. За верный ответ заберут у него до '+s.price+' очков сверх цены вопроса. Отвечают все.',
+  bonus:who+' получат 1000 очков сверх результата вопроса.',
+  loss:who+' теряют до 1000 из текущего счёта. Очки за верный ответ сохраняются.'
+ }[s.mod];
+ if(s.phase==='modifier'){
+  const choose=['cat','steal'].includes(s.mod);
+  return '<div class="kicker">Сюрприз в ячейке</div><h2 class="gold">'+mods[s.mod]+'</h2><h3>'+note+'</h3>'+
+  (choose?(s.team===s.opener?'<div class="duo">'+s.teams.map((n,t)=>t===s.opener?'':btn(esc(n),'target',t)).join('')+'</div>':'')+'<p>По таймеру игра выберет соперника случайно</p>':'<p>Вопрос откроется после отсчёта</p>')
+ }
+ if(s.phase==='result')note=s.mod==='steal'?who+' забрали '+s.transfer+' у команды '+target:s.mod==='family'?'Оба ответа пары должны быть верными':s.mod==='cat'?'Вопрос достался команде '+target:'Изменение счёта команды '+who+' уже включает сюрприз';
+ return '<p><b class="gold">'+mods[s.mod]+'</b> · '+note+'</p>'
+}
 function stage(){
  let s=S,k=s.kind,p=s.phase,control=s.id>=0,can=control&&!s.sent;
+ if(p==='wager'){
+  const own=s.team===s.opener;
+  return '<div class="kicker">Сюрприз в ячейке · Фортуна</div>'+wheel()+'<h3>Ставят '+teamName(s.opener)+' · до '+s.cap+' очков</h3><p>18 красных · 18 чёрных · 1 зеро. За цвет выигрыш равен ставке, за зеро ×10. При промахе ставка сгорает. После рулетки отвечают все.</p>'+
+  (own?(s.cap?betInput(s.cap).replace('от 0','от 1').replace('min="0"','min="1"')+'<div class="line">'+['Красное','Чёрное','Зеро'].map((name,i)=>btn(name,'roll',name,'color'+i)).join('')+'</div>':'')+btn('Без ставки →','roll','skip','quiet'):'<p>По таймеру перейдём к вопросу без ставки.</p>')
+ }
+ if(p==='spin')return '<h3>'+teamName(s.opener)+' · '+esc(s.choice)+'</h3>'+wheel()+'<div class="delayed"><h2>'+esc(s.solution)+'</h2><h3>'+(s.transfer>0?'+':'')+s.transfer+' очков</h3></div>';
+ if(p==='modifier')return surprise();
+ if(s.mod==='cat'&&s.team!==s.target)can=false;
  if(p==='end'){
  let winners=s.teams.filter((_,t)=>s.score[t]===Math.max(...s.score));
  return '<div class="winner">✦</div><h3>'+(winners.length>1?'Делят победу':'Победители')+'</h3><h2 class="gold">'+winners.map(esc).join(' · ')+'</h2><p>'+Math.max(...s.score)+' очков. С Новым годом!</p>'+(s.tv?btn('В лобби','reset'):'')
  }
  if(p==='board')return board();
+ if(p==='veto')return veto();
  if(p==='warm')return '<h2>Пальцы на кнопку!</h2><p>Смотрите на телевизор. Кто нажмёт первым, получит 10 секунд на ответ.</p>';
  if(p==='buzz')return (s.tv?'<h2>'+esc(s.q)+'</h2>':'<h3>Вопрос на телевизоре</h3>')+(s.sent?'<h3>Попытка использована</h3>':s.buzzed?'<h3>Сигнал принят!</h3>':control?btn('ЗНАЕМ!','buzz','','buzzer'):'<p>Жмите кнопку на телефоне. Почти одновременно нажали несколько пар? Игра выберет одну из них случайно.</p>');
  if(p==='solo'&&s.team!==s.leader)return '<h2>'+esc(s.q)+'</h2><h3>Отвечают '+teamName(s.leader)+'</h3><p>'+(s.tied?'Нажатия в пределах 0,2 с. Пару выбрал жребий. ':'')+'При промахе право ответа вернётся в игру.</p>';
  if(p==='intro')return '<h2>'+esc(s.who)+' показывает</h2><p>Партнёр угадывает. Без слов, звуков и букв. Задание увидит только тот, кто показывает.</p>'+(s.tv?btn('Начать','next'):'');
- if(p==='stake')return '<h2>Сколько ставим на финал?</h2><p>Верный ответ прибавит ставку. Ошибка или пропуск её отнимет.</p>'+(can?betInput(s.score[s.team])+btn('Сделать ставку','wager'):s.sent?'<h3>Ставка принята</h3>':'')+progress();
+ if(p==='stake')return '<h3 class="gold">'+topic(s.title)+'</h3><h2>Сколько ставим на финал?</h2><p>Верный ответ прибавит ставку. Ошибка или пропуск её отнимет.</p>'+(can?betInput(s.score[s.team])+btn('Сделать ставку','wager'):s.sent?'<h3>Ставка принята</h3>':'')+progress();
  if(p==='result'){
  let details=k==='poll'?'<div class="line">'+s.opts.map((o,i)=>'<b>'+esc(o)+' · '+s.counts[i]+'</b>').join('')+'</div>':'';
- return (k==='fortune'?wheel():'')+'<div class="stack '+(k==='fortune'?'delayed':'')+'"><div class="answer">'+esc(s.solution)+'</div>'+details+(k==='act'?'<h2>'+teamName(s.acting)+(s.delta[s.acting]?' +300':' +0')+'</h2>':answers())+'</div>'+(control?btn('Дальше  →','ready','','',s.ready.includes(s.team)):'<p>Две команды могут продолжить досрочно с телефонов</p>')
+ return (s.mod?surprise():'')+'<div class="stack"><div class="answer">'+esc(s.solution)+'</div>'+details+(k==='act'?'<h2>'+teamName(s.acting)+(s.delta[s.acting]?' +300':' +0')+'</h2>':answers())+'</div>'+(control?btn('Дальше  →','ready','','',s.ready.includes(s.team)):'<p>Две команды могут продолжить досрочно с телефонов</p>')
  }
  if(k==='act'){
  if(p==='judge')return '<h2>'+esc(s.solution)+'</h2><h3>Пара угадала?</h3>'+(can?'<div class="duo">'+btn('Да','answer',1)+btn('Нет','answer',0,'quiet')+'</div>':'')+progress();
  return s.secret?'<h2>'+esc(s.q)+'</h2>'+btn('Закончили','done'):'<h2>'+esc(s.who)+' показывает</h2><p>Угадывает партнёр из команды '+teamName(s.acting)+'</p>'
  }
  if(p==='judge')return '<h3>Ответ · '+esc(s.solution)+'</h3>'+answers()+'<p>Совпадения зачтутся сами. Отметьте верные варианты с опечатками.</p>'+(can?'<div class="stack">'+s.teams.map((_,t)=>t!==s.team&&s.revealed[t]?'<label><input style="width:auto;min-height:auto" type="checkbox" id="vote'+t+'"> Зачесть '+teamName(t)+'</label>':'').join('')+btn('Подтвердить','judge')+'</div>':'')+progress();
- let info={poll:p==='predict'?'Теперь парой угадайте самый популярный вариант':'Личное голосование. Отвечают все шестеро',join:'Два слова на рисунке склеены общими буквами',number:'Введите целое число. Побеждает ближайшая команда',fortune:'18 красных · 18 чёрных · 1 зеро. Прибыль ×1 или ×10 за зеро. Ошибка отнимает ставку.',final:control?'Ваша ставка · '+s.mine:'',blitz:p==='solo'?'Ваша очередь! Выберите один ответ.':'Всего 10 секунд'}[k]||'';
- return (k==='fortune'?wheel():'')+(s.picture?'<div class="picture"><img alt="Визуальная загадка" src="/picture?r='+encodeURIComponent(s.round)+'"><h3>'+esc(s.q)+'</h3></div>':'<h2>'+esc(s.q)+'</h2>')+(info?'<p>'+info+'</p>':'')+(s.audio&&s.tv?'<div class="line">'+btn('Включить трек','play','','quiet')+btn('Подсказка','hint','','quiet')+'</div><p id="hint" hidden>'+esc(s.hint)+'</p>':'')+
- (s.sent?'<h3 class="ok">✓ Принято</h3>':(k==='fortune'&&can?betInput(Math.min(s.score[s.team],300)):'')+
+ let info={poll:p==='predict'?'Теперь парой угадайте самый популярный вариант':'Личное голосование. Отвечают все шестеро',join:'Два слова на рисунке склеены общими буквами',number:'Введите целое число. Побеждает ближайшая команда',final:control?'Ваша ставка · '+s.mine:'',blitz:p==='solo'?'Ваша очередь! Выберите один ответ.':'Всего 10 секунд'}[k]||'';
+ return (s.mod?surprise():'')+(s.picture?'<div class="picture"><img alt="Визуальная загадка" src="/picture?r='+encodeURIComponent(s.round)+'"><h3>'+esc(s.q)+'</h3></div>':'<h2>'+esc(s.q)+'</h2>')+(info?'<p>'+info+'</p>':'')+
+ (s.sent?'<h3 class="ok">✓ Принято</h3>':
  (s.opts?.length?'<div class="choices">'+s.opts.map((o,i)=>{let txt='<i>'+'АБВГ'[i]+'</i>'+esc(o);return can?btn(txt,'answer',o):'<div>'+txt+'</div>'}).join('')+'</div>':can?'<div class="stack"><input id="answer" '+(k==='number'?'inputmode="numeric"':'')+' placeholder="Ответ команды" maxlength="48" autocomplete="off">'+btn('Ответить','send')+'</div>':''))+progress()
 }
 function render(changed=false){
  const old=changed?[]:[...document.querySelectorAll('input, #slot')].map(e=>[e.id,e.value,e.checked,e===document.activeElement,e.selectionStart]);
  let s=S,live=!['lobby','end'].includes(s.phase);
- root.className=s.tv?'':'mobile';
+ root.className=(s.tv?'':'mobile ')+(live&&!s.paused?'live phase-'+s.phase:'');
+ const heading=s.phase==='veto'?'Финал · Вычёркиваем темы':s.kind==='final'?'Финал · '+topic(s.title):s.phase==='board'?'Раунд '+s.stage+' из 3':s.title?'Раунд '+s.stage+' · '+topic(s.title)+(s.kind==='blitz'?' ⚡':''):titles[s.kind]||'';
  let header='<header><b>'+(s.demo?'Репетиция':s.phase==='lobby'?'Праздничная студия':'Оливье на миллион')+'</b><div class="row">'+(s.tv?btn(sound?'Звук вкл':'Без звука','sound','','quiet')+btn('На весь экран','full','','quiet')+(live?btn(s.paused?'Продолжить':'Пауза','pause','','quiet'):''):s.id>=0?teamName(s.team):'')+'</div></header>';
  let body;
  if(s.phase==='lobby'||(!s.tv&&s.id<0))body=lobby();
  else if(s.paused)body=s.tv?'<div class="hero"><div class="panel stack"><h2>Пауза</h2><p>Чтобы сменить телефон, снова отсканируй код, выбери своё имя и введи четыре цифры рядом с ним.</p>'+btn('Продолжить','pause')+btn('Завершить игру','reset','','quiet')+'</div>'+joinPanel()+'</div>'+teams():'<div class="stage"><h2>Пауза</h2><p>Пульт подключён</p></div>';
- else body=scores()+(live?'<div class="spread" style="margin-bottom:.8rem"><b class="gold">'+(titles[s.kind]||'Выбор вопроса')+(s.set?' · Сет '+s.set+'/2':'')+(s.price&&s.kind!=='final'?' · '+s.price:'')+'</b><span class="clock"></span></div>':'')+'<section class="stage">'+stage()+'</section>'+
- (live?'<footer><p>'+Math.max(0,s.num)+' / '+s.total+(s.demo?' · Играй за первую пару, выбирай любую ячейку':'')+'</p>'+(s.tv&&s.phase!=='intro'?btn(s.phase==='result'?'Дальше →':'Завершить этап','next','','quiet'):'')+(s.demo?btn('Выйти из демо','reset','','quiet'):'')+'</footer>':'');
+ else body=scores()+(live?'<div class="spread" style="margin-bottom:.8rem"><b class="gold">'+heading+(s.price&&s.kind!=='final'?' · '+s.price:'')+'</b><span class="clock"></span></div>':'')+'<section class="stage">'+stage()+'</section>'+
+ (live?'<footer><p>'+Math.max(0,s.num)+' / '+s.total+(s.demo?' · Ты играешь за первую пару':'')+'</p>'+(s.tv&&s.phase!=='intro'?btn(s.phase==='result'?'Дальше →':s.phase==='board'?'Случайный вопрос':s.phase==='veto'?'Убрать случайную тему':'Завершить этап','next','','quiet'):'')+(s.demo?btn('Выйти из демо','reset','','quiet'):'')+'</footer>':'');
  root.innerHTML=header+body;
  if($('#art'))artwork();if($('#qr'))paintQR(s.urls[net]||s.urls[0]);
  for(let [id,v,c,f,pos] of old){
@@ -165,15 +197,21 @@ root.onclick=e=>{
  if(op==='team'){team=+v;render();return}
  if(op==='full'){(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast('Используй F11'));return}
  if(op==='sound'){sound=!sound;render();return}
- if(op==='hint'){$('#hint').hidden=false;return}
- if(op==='play'){sound=true;playTrack();return}
- if(op==='rules')return alert('Три пары стартуют с 500 очками. Вопросы от 100 до 500 выбирают по кругу. В «Блице» можно выбрать режим с кнопкой или играть всем вместе. При нажатиях в пределах 0,2 с решает жребий. В паре засчитывается первый ответ. За ошибку очки не снимаются, кроме ставок. В «Большинстве» сначала голосует каждый, затем пара угадывает итог. За ничью баллы получают все лидеры.\n\nПосле таймера игра идёт дальше сама. Две пары могут ускорить переход. Пауза и восстановление телефона доступны на компьютере.');
+ if(op==='actingOn'){actingOn=!actingOn;render();return}
+ if(op==='extras'){extras=!extras;render();return}
+ if(op==='ban'){
+  const turn=S.round;
+  if(!confirm('Вычеркнуть «'+topics[S.veto[+v]]+'»?'))return;
+  return request('ban',v,{round:turn})
+ }
+ if(op==='rules')return alert('Три пары стартуют с 500 очками. В каждом из трёх раундов 13 тем по 5 вопросов. Цены растут от 100–500 до 300–1500. Пары по кругу выбирают ячейку с телефона. Отвечают все, идёт в зачёт первый ответ пары. Ошибка стоит очков только при ставке. В Шлакоблокуне склейте два слова, совместив общие буквы. Опечатку могут принять обе другие пары.\\n\\n⚡ В блице с кнопкой смотрите на ТВ. Нажатия в пределах 0,2 с решает жребий. В режиме «Блиц · все» у всех 10 секунд.\\n\\nВ 12 случайных ячейках каждого табло скрыты сюрпризы. В Фортуне ставит только открывшая ячейку пара, максимум 500, 1000 или 1500 в зависимости от раунда. Правила появятся до вопроса. Дополнительные конкурсы идут перед финалом. В финале вычёркивайте темы по очереди с телефонов. На оставшуюся тему все делают тайные ставки и отвечают.\\n\\nПосле таймера игра идёт дальше сама. Две пары могут ускорить переход. Пауза и восстановление телефона доступны на компьютере.');
  if(op==='join')return request(op,$('#name').value,{label:$('#label')?.value||'',team:String(team)});
  if(op==='recover')return request(op,$('#slot').value,{pin:$('#pin').value});
  if(op==='judge')return request('answer',[0,1,2].map(i=>$('#vote'+i)?.checked?'1':'0').join(''));
  if(op==='wager')return request('answer',$('#amount').value);
  if(op==='send')return request('answer',$('#answer').value);
- if(op==='answer')return request('answer',v,{bet:$('#amount')?.value||'0'});
+ if(op==='roll')return request('roll',v,{bet:$('#amount')?.value||'0'});
+ if(op==='answer')return request('answer',v);
  if(op==='reset'&&!S.demo&&!confirm('Завершить партию и вернуться в лобби?'))return;
  if(op==='remove'&&!confirm('Освободить место игрока?'))return;
  if(op==='next'&&!S.demo&&!['intro','result'].includes(S.phase)&&!confirm('Закончить этап досрочно?'))return;

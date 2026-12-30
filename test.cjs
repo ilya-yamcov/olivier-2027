@@ -1,16 +1,7 @@
 const {spawn}=require('node:child_process'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict'),vm=require('node:vm');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'olivier-'));
 const exe=path.join(dir,'Olivier.exe');fs.copyFileSync(path.resolve('Olivier.exe'),exe);
-const named=process.argv.includes('--named'),audio=process.argv.includes('--audio')||named;
-if(audio){
- fs.mkdirSync(path.join(dir,'Music'));
- if(named){
-  for(const row of fs.readFileSync('tracks.txt','utf8').trim().split(/\r?\n/).slice(20)){
-   const a=row.split('|');
-   fs.writeFileSync(path.join(dir,'Music',a[2]+' - '+a[3]+'.mp3'),'test-only')
-  }
- }else for(let i=1;i<=20;i++)fs.writeFileSync(path.join(dir,'Music',String(i).padStart(2,'0')+'.mp3'),'test-only');
-}
+const extra=process.argv.includes('--extras')||process.argv.includes('--audio');
 let game,base,host,ids=[],s,rounds=0;
 const ctx=vm.createContext({location:{hash:''},sessionStorage:{getItem(){}},localStorage:{getItem(){}},document:{querySelector(){return {}},querySelectorAll(){return []}},console});
 vm.runInContext(fs.readFileSync('app.js','utf8').split('async function poll()')[0],ctx);
@@ -26,102 +17,139 @@ async function call(token,op='state',v='',extra={},expectError=false){
  const a=await r.json();if(expectError){assert.ok(a.error);return}if(a.error)throw Error(op+' '+a.error);
  if(a.phase)checkUI(a);return a;
 }
-async function main(){
- await boot();
- assert.equal((await fetch(base+'/party.txt')).status,404);
- s=await call(host);assert.equal(s.tracks,audio?20:0);assert.equal(s.tv,true);assert.equal(s.phase,'lobby');
- s=await call(host,'demo');assert.equal(s.board.length,40);
- s=await call(host,'pick',0);assert.equal(s.phase,'play');
- s=await call(host,'answer','4');assert.equal(s.phase,'result');assert.equal(s.delta[0],100);
- s=await call(host,'reset');
- s=await call(host,'demo','',{speed:'off'});
- s=await call(host,'pick',35);assert.equal(s.phase,'play');assert.equal(s.opts.length,4);
- s=await call(host,'reset');
- s=await call(host,'demo');
- for(let i of [5,15]){
-  s=await call(host,'pick',i);
-  assert.ok(s.picture);assert.ok((await fetch(base+'/picture')).ok);
-  s=await call(host,'next');if(s.phase==='judge')s=await call(host,'next');
-  s=await call(host,'next');
+const data=f=>fs.readFileSync(f+'.txt','utf8').trim().split(/\r?\n/).map(x=>x.split('|'));
+const rows=data('party'),demo=data('demo');
+for(const bank of [rows,demo]){
+ const topics=vm.runInContext('topics',ctx)
+ const pictures=fs.readFileSync('visuals.dat','utf8').trim().split(/\r?\n/)
+ for(const [i,[meta,q,answer,...others]] of bank.entries()){
+  const [name,cost,pic]=meta.split(':');
+  if(i<195){assert.ok(topics[name]);assert.equal(+cost,(i%5+1)*100)}
+  if(name==='veto'){assert.ok(topics[q.split('^')[0]]);assert.ok(q.split('^')[1])}
+  if(pic)assert.equal(Buffer.from(pictures[+pic-1],'base64').readUInt16BE(0),0xffd8)
+  assert.ok(answer&&q);assert.equal(new Set([answer,...others]).size,others.length+1)
  }
- s=await call(host,'reset');
- for(let i=0;i<6;i++)ids.push((await call('','join','P'+i,{team:String(i>>1)})).token);
- await call('','join','Guest',{team:'0'},true);
- s=await call(host,'start');assert.equal(s.board.length,40);
- await call(ids[2],'pick',0,{},true);
- s=await call(host,'pause');assert.ok(s.paused);
- const old=ids[1];ids[1]=(await call('','recover','1',{pin:s.users[1].pin})).token;
- assert.equal((await call(old)).id,-1);
- s=await call(host,'pause');
- for(let i=0;i<40;i++)assert.equal(s.board[i].value,100*(i%5+1));
- let languages=[0,0];let actors=new Set(),modes=new Set(),tracks=[0,0];
- for(let it=0;it<350&&s.phase!=='end';it++){
+}
+assert.ok(!demo.some(x=>rows.some(y=>x[1]===y[1])))
+const get=(t=host)=>call(t);
+const next=()=>call(host,'next')
+async function main(){
+ await boot()
+ for(let p of ['party.txt','audio','picture'])assert.equal((await fetch(base+'/'+p)).status,404)
+ s=await get();assert.equal(s.phase,'lobby');assert.ok(s.tv)
+ s=await call(host,'demo');assert.equal(s.board.length,65)
+ for(let v of ['wheel','family','steal','cat','bonus','loss']){
+  s=await call(host,'preview',v);assert.equal(s.mod,v);assert.ok(!s.q&&!s.opts)
+  if(v==='wheel')s=await call(host,'roll','skip')
+  else if(['steal','cat'].includes(v))s=await call(host,'target','2')
+  else s=await next()
+  if(s.phase==='play')s=await call(host,'answer',s.opts[0])
+  assert.equal(s.phase,'result');s=await next()
+ }
+ s=await call(host,'pick',0);assert.ok(s.picture);s=await call(host,'answer','ошибка')
+ assert.equal(s.phase,'judge');s=await call(host,'answer','011');assert.equal(s.delta[0],0)
+ s=await next();s=await call(host,'preview','stage');assert.equal(s.stage,2)
+ s=await call(host,'preview','final')
+ while(s.phase==='veto'){assert.equal(s.turn,0);s=await call(host,'ban',0)}
+ assert.equal(s.phase,'stake');s=await call(host,'answer','10');s=await call(host,'answer',s.opts[0]);s=await next();assert.equal(s.phase,'end')
+ s=await call(host,'reset')
+ for(let i=0;i<6;i++)ids.push((await call('','join','P'+i,{team:String(i>>1)})).token)
+ await call('','join','Guest',{team:'0'},true)
+ s=await call(host,'start','',{speed:extra?'on':'off',extras:extra?'on':'off',actingOn:extra?'on':'off'})
+ assert.equal(s.total,extra?212:196)
+ await call(ids[2],'pick',0,{},true)
+ s=await call(host,'pause');assert.ok(s.paused)
+ const old=ids[1];ids[1]=(await call('','recover','1',{pin:s.users[1].pin})).token
+ assert.equal((await call(old)).id,-1);s=await call(host,'pause')
+ let mods={},teams=[0,0,0],veto=0,stages=new Set(),actors=new Set(),picture=0,topics=new Set(),correct,prev,nextExpected,rolls=0,first=true,warm=0;
+ for(let it=0;it<1400&&s.phase!=='end';it++){
   if(s.phase==='board'){
-   s=await call(ids[2*s.turn],'pick',s.used.length);
-   assert.equal(s.solution,'');assert.equal(s.revealed,null);
-   continue;
+   assert.equal(s.board.length,65)
+   assert.ok(s.board.every((c,i)=>!c.q&&!c.mod&&!c.answer&&c.value===s.stage*100*(i%5+1)))
+   stages.add(s.stage);s.board.forEach(c=>topics.add(c.title))
+   let i=s.used.length;teams[s.turn]++;prev=s.score;correct=rows[i][2].split('~')[0];
+   if(i===65)await call(ids[2*s.turn],'pick','0',{},true)
+   s=await call(ids[2*s.turn],'pick',i)
+   assert.equal(s.solution,'');assert.equal(s.revealed,null)
+   if(s.mod)mods[s.mod]=(mods[s.mod]||0)+1
+   continue
   }
-  modes.add(s.kind);
+  if(s.phase==='modifier'||s.phase==='wager'){
+   assert.ok(!s.opts&&!s.q&&!s.picture)
+   assert.equal((await fetch(base+'/picture')).status,404)
+   let o=s.opener,t=(o+1)%3
+   if(s.phase==='wager'){
+    assert.equal(s.cap,Math.min(s.score[o],500*s.stage))
+    await call(ids[2*t],'roll','Красное',{bet:'1'},true)
+    await call(ids[2*o],'roll','Зеро',{bet:String(s.cap+1)},true)
+    if(!s.cap||++rolls===2){s=await call(ids[2*o],'roll','skip');assert.deepEqual(s.score,prev);continue}
+    const cap=s.cap;s=await call(ids[2*o],'roll','Зеро',{bet:String(cap)})
+    assert.equal(s.phase,'spin');assert.equal(s.score[o],prev[o]+(s.spin===0?10:-1)*cap)
+    assert.ok(!s.q&&!s.opts);prev=s.score;s=await next()
+   }else if(['cat','steal'].includes(s.mod)){
+    await call(ids[2*t],'target',o,{},true);await call(ids[2*o],'target',o,{},true)
+    s=await call(ids[2*o],'target',t);assert.equal(s.target,t)
+   }else s=await next()
+   assert.equal(s.phase,'play');continue
+  }
+  if(s.phase==='veto'){
+   if(!veto){assert.equal(s.score[s.turn],Math.min(...s.score));assert.equal(s.veto.length,17)}
+   assert.ok(s.veto.every(x=>!topics.has(x)));assert.ok(!s.q&&!s.opts&&!s.solution)
+   let round=s.round,t=s.turn
+   await call(ids[2*((t+1)%3)],'ban',0,{},true)
+   if(veto===3){await stop();await boot();s=await get();assert.ok(s.paused);s=await call(host,'pause');assert.equal(s.round,round)}
+   s=await call(ids[2*t],'ban',0);veto++
+   await call(ids[2*t+1],'ban',0,{round},true)
+   if(s.phase==='veto')assert.equal(s.turn,(t+1)%3)
+   continue
+  }
+  if(s.phase==='stake'){
+   assert.ok(s.title&&!s.q&&!s.opts);assert.equal((await fetch(base+'/picture')).status,404)
+   for(let i of [0,2,4])s=await call(ids[i],'answer',Math.min(50,s.score[i/2]))
+   assert.equal(s.phase,'play');assert.ok(s.q);correct=rows.find(x=>x[0].startsWith('veto')&&x[1].startsWith(s.title+'^'))[2];continue
+  }
   if(s.phase==='result'){
-   rounds++;if(s.set){tracks[s.set-1]++;if(s.opts.some(a=>/[а-яё]/i.test(a)))languages[s.set-1]++;}assert.ok(s.score.every(n=>n>=0));assert.ok(s.solution.length>0);
-   s=await call(ids[0],'ready');s=await call(ids[2],'ready');continue;
+   rounds++;assert.equal(s.num,rounds);assert.ok(s.score.every(n=>n>=0));assert.ok(s.solution)
+   if(s.mod){
+    let delta=[s.price,s.price,s.price]
+    if(s.mod==='cat')delta=delta.map((d,t)=>t===s.target?d:0)
+    if(s.mod==='family')delta=[0,s.price*2,s.price*2]
+    if(s.mod==='bonus')delta[s.opener]+=1000
+    if(s.mod==='loss')delta[s.opener]-=Math.min(1000,prev[s.opener])
+    if(s.mod==='steal'){let d=Math.min(prev[s.target],s.price);delta[s.opener]+=d;delta[s.target]-=d}
+    assert.deepEqual(s.delta,delta);assert.deepEqual(s.score,prev.map((n,i)=>n+delta[i]))
+   }
+   if(s.kind==='final')assert.ok(s.delta.every(x=>x===50))
+   if(extra){s=await call(ids[0],'ready');s=await call(ids[2],'ready')}else s=await next()
+   continue
   }
   if(s.phase==='warm'){
-   assert.equal(s.q,'');await call(ids[0],'buzz','',{},true);
-   s=await call(host,'next');assert.equal(s.phase,'buzz');
-   s=await call(ids[0],'buzz');assert.equal(s.buzzed,true);
-   await call(ids[1],'buzz','',{},true);
-   if(s.used.length===36){
-    s=await call(ids[2],'buzz');assert.equal(s.tied,true)
-   }
-   await new Promise(ok=>setTimeout(ok,s.used.length===37?2020:300));
-   s=await call(host);assert.equal(s.phase,'solo');assert.equal(s.opts,null);
-   let w=s.leader;assert.ok(s.used.length===36?w<=1:w===0);
-   let other=ids[2*((w+1)%3)];await call(other,'buzz','',{},true);
-   let active=await call(ids[2*w]);assert.equal(active.opts.length,4);
-   await call(other,'answer',active.opts[0],{},true);
-   s=await call(host,'next');assert.equal(s.phase,'buzz');
-   await call(ids[2*w],'buzz','',{},true);
-   s=await call(other,'buzz');await new Promise(ok=>setTimeout(ok,300));
-   s=await call(other);assert.equal(s.phase,'solo');
-   s=await call(other,'answer',s.opts[0]);if(s.phase==='buzz')s=await call(host,'next');
-   assert.equal(s.phase,'result');continue;
+   assert.equal(s.q,'');s=await next();assert.equal(s.phase,'buzz');s=await call(ids[0],'buzz')
+   if(++warm===1){await call(ids[1],'buzz','',{},true);s=await call(ids[2],'buzz');assert.ok(s.tied)}
+   if(warm===2)await new Promise(ok=>setTimeout(ok,2020))
+   s=warm===2?await get():await next();assert.equal(s.phase,'solo');assert.equal(s.opts,null)
+   if(warm===2)assert.equal(s.leader,0)
+   const w=ids[2*s.leader];s=await call(w,'answer',correct);assert.equal(s.phase,'result');continue
   }
-  if(s.phase==='intro'){s=await call(host,'next');continue}
+  if(s.phase==='intro'){s=await next();continue}
   if(s.kind==='act'&&s.phase==='play'){
-   const views=await Promise.all(ids.map(t=>call(t)));
-   assert.equal(views.filter(a=>a.q).length,1);const id=views.findIndex(a=>a.secret);actors.add(id);
-   s=await call(ids[id],'done');continue
+   const views=await Promise.all(ids.map(t=>call(t)));assert.equal(views.filter(a=>a.q).length,1)
+   const id=views.findIndex(a=>a.secret);actors.add(id);s=await call(ids[id],'done');continue
   }
-  const phase=s.phase,k=s.kind;
-  if((k==='movie'||k==='join')&&phase==='play'){
-   assert.ok(s.picture);let img=Buffer.from(await (await fetch(base+'/picture')).arrayBuffer());
-   assert.equal(img.readUInt16BE(0),0xffd8);assert.ok(img.length>4000);
-  }
-  if(k==='music'){
-   assert.equal(s.audio,audio);
-   if(audio){
-    let r=await fetch(base+'/audio');assert.equal(await r.text(),'test-only');
-    let seek=await fetch(base+'/audio',{headers:{Range:'bytes=5-8'}});assert.equal(seek.status,206);assert.equal(await seek.text(),'only');
-    assert.equal((await call(ids[0])).hint,'');
-   }
-  }
-  let a=phase==='judge'?(k==='act'?'1':'111'):phase==='stake'?'20':k==='number'?'143':k==='join'?'проба':s.opts[0];
-  const which=phase==='play'&&k==='poll'?[0,1,2,3,4,5]:[0,2,4];
+  const p=s.phase,k=s.kind
+  if(s.picture&&p==='play'){picture++;let img=Buffer.from(await (await fetch(base+'/picture')).arrayBuffer());assert.equal(img.readUInt16BE(0),0xffd8)}
+  if(s.mod==='cat')await call(ids[s.opener*2],'answer',correct,{},true)
+  let a=p==='judge'?(k==='act'?'1':'000'):k==='number'?'143':k==='poll'?s.opts[0]:correct
+  const which=s.mod==='cat'?[2*s.target]:s.mod==='family'||(p==='play'&&k==='poll')?[0,1,2,3,4,5]:[0,2,4]
   for(let i of which){
-   let player=await call(ids[i]);assert.equal(player.sent,false);assert.equal(player.tv,false);
-   s=await call(ids[i],'answer',a,{bet:k==='fortune'?'10':'0'});
-   if(i===0&&rounds===0){
-    await call(ids[1],'answer',a,{},true);
-    await stop();await boot();s=await call(host);assert.ok(s.paused);assert.equal(s.phase,'play');assert.ok((await call(ids[0])).sent);
-    s=await call(host,'pause');
-   }
+   s=await call(ids[i],'answer',s.mod==='family'&&i===0?s.opts.find(x=>x!==correct):a)
+   if(first){first=false;await call(ids[1],'answer',a,{},true);await stop();await boot();s=await get();assert.ok(s.paused);assert.ok((await get(ids[0])).sent);s=await call(host,'pause')}
   }
-  s=await call(host);
-  if(phase==='play'&&k==='poll'){assert.equal(s.counts,null);assert.equal(s.phase,'predict')}
-  if(k==='poll'&&phase==='predict')assert.equal(Math.max(...s.counts),6);
+  if(p==='play'&&k==='poll')assert.equal(s.phase,'predict')
  }
- assert.equal(s.phase,'end');assert.equal(actors.size,6);assert.equal(rounds,81);assert.deepEqual(tracks,[10,10]);if(named)assert.deepEqual(languages,[6,6]);
- console.log('PASS',named?'auto':audio?'MP3':'text',rounds,'rounds,',modes.size,'modes,',actors.size,'actors; reconnect, restore, demo, validation, client templates');
+ assert.equal(s.phase,'end');assert.equal(stages.size,3);assert.equal(topics.size,39);assert.equal(veto,16)
+ assert.deepEqual(teams,[65,65,65]);assert.equal(rounds,extra?212:196);assert.equal(actors.size,extra?6:0)
+ assert.equal(Object.keys(mods).length,6);assert.ok(Object.values(mods).every(n=>n===6));assert.ok(picture>=20)
+ console.log('PASS',rounds,'results, 6 phones, 36 modifiers, 16 vetoes, demo, recovery, stakes, privacy, rendering')
 }
 main().catch(e=>{console.error(e.message,e.stack.split('\n').slice(-3));process.exitCode=1}).finally(async()=>{await stop();fs.rmSync(dir,{recursive:true,force:true})});
