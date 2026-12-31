@@ -411,10 +411,10 @@ class Show {
    }else if(path=="/"||path=="/host.js"||path=="/app.js"||path=="/style.css"||path=="/qr.js"){
     string type=path=="/"?"text/html":path.EndsWith("js")?"text/javascript":"text/css";
     Send(s,type+"; charset=utf-8",Encoding.UTF8.GetBytes(Read(path=="/"?"index.html":path.Substring(1))));
-    }else if(local&&(path.StartsWith("/voice/")||path.StartsWith("/stage-voice/"))){
+    }else if(local&&path.StartsWith("/voice/")){
     int index;
-    if(int.TryParse(path.Substring(path.IndexOf('/',1)+1),out index)&&index>=0){
-     using(var reader=new BinaryReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(path.StartsWith("/voice/")?"voice":"stage-voice"))){
+    if(int.TryParse(path.Substring(7),out index)&&index>=0){
+     using(var reader=new BinaryReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("voice"))){
       if(index<reader.ReadInt32()){
        reader.BaseStream.Position=4L+index*4L;
        int start=reader.ReadInt32(),end=reader.ReadInt32();

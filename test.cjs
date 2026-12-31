@@ -75,8 +75,7 @@ async function testPresenter(){
  assert.ok(transcript.length>=150)
  assert.equal(new Set(transcript).size,transcript.length)
  assert.deepEqual(Array.from(vm.runInContext('Object.values(takes).flat()',ctx)).sort((a,b)=>a-b),Array.from(transcript,(_,i)=>i))
- for(const variant of ['voice','stage-voice']){
- const bank=fs.readFileSync(variant+'.dat')
+ const bank=fs.readFileSync('voice.dat')
  assert.equal(bank.readUInt32LE(0),transcript.length)
  for(let i=0;i<transcript.length;i++){
   const start=bank.readUInt32LE(4+i*4),end=bank.readUInt32LE(8+i*4)
@@ -84,15 +83,14 @@ async function testPresenter(){
   const clip=bank.subarray(start,end)
   assert.ok(clip.some(x=>x>200)&&clip.some(x=>x<55))
   if([0,24,transcript.length-1].includes(i)){
-   const r=await fetch(base+'/'+variant+'/'+i)
+   const r=await fetch(base+'/voice/'+i)
    assert.equal(r.status,200)
    assert.ok(Buffer.from(await r.arrayBuffer()).equals(clip))
   }
  }
- assert.equal((await fetch(base+'/'+variant+'/'+transcript.length)).status,404)
- assert.equal((await fetch(base+'/'+variant+'.dat')).status,404)
- }
- const bank=fs.readFileSync('stage-voice.dat')
+ assert.equal((await fetch(base+'/voice/'+transcript.length)).status,404)
+ assert.equal((await fetch(base+'/voice.dat')).status,404)
+ assert.equal((await fetch(base+'/stage-voice/0')).status,404)
  assert.ok((await (await fetch(base+'/host.js')).text()).includes('function drawComic'))
  const report=vm.runInContext(`(()=>{
   const a=scriptFor(false),d=scriptFor(true);
@@ -120,11 +118,10 @@ async function testPresenter(){
   let started='';request=op=>{started=op};
   S={phase:'lobby',tv:true,users:[],teams:['A','B','C'],urls:['/'],round:'lobby'};
   react(S);render();
+  if(root.innerHTML.includes('voiceSwap'))return false;
   press('sample');
-  press('voiceSwap');if(!classic||opening.i!==0)return false;
-  press('voiceSwap');if(classic||opening.i!==0)return false;
   for(let i=0;i<3;i++){
-   if(!opening?.sample||opening.i!==i||!root.innerHTML.includes(subtitle(takes.board[i])))return false;
+   if(!opening?.sample||opening.i!==i||!root.innerHTML.includes(lines[takes.board[i]]))return false;
    press('speech','next')
   }
   if(opening||started)return false;
@@ -151,15 +148,15 @@ async function testPresenter(){
   let release,starts=0,stops=0;
   audioCtx={state:'running',currentTime:1,
    createBuffer:(n,len,rate)=>{const a=new Float32Array(len);return {duration:len/rate,getChannelData:()=>a}},
-   createBufferSource:()=>({connect(){},disconnect(){},start(){starts++},stop(){stops++}})};
+   createBufferSource:()=>({playbackRate:{setValueAtTime(){},linearRampToValueAtTime(){}},connect(){},disconnect(){},start(){starts++},stop(){stops++}})};
   const reply={ok:true,arrayBuffer:async()=>payload};
   fetch=()=>new Promise(resolve=>{release=resolve});
   const first=say(0,1);stopVoice();release(reply);await first;
   if(starts!==0)return false;
-  fetch=async url=>{if(url!=='/stage-voice/0')throw Error('wrong bank');return reply};
+  fetch=async url=>{if(url!=='/voice/0')throw Error('wrong bank');return reply};
   for(let i=1;i<=3;i++){
    await say(0,i);
-   if(!speech?.samples?.length||speech.samples.length!==payload.length||!speech.samples.every(Number.isFinite))return false;
+   if(speech?.rate!==[1,1.02,.985,.94][i]||!speech?.samples?.length||speech.samples.length!==payload.length||!speech.samples.every(Number.isFinite))return false;
    stopVoice();
   }
   return starts===3&&stops===3
