@@ -177,6 +177,13 @@ const lines=[
 const takes={"hello":[0,1],"welcome":[2,3,4,5],"fast":[6],"slow":[7],"tricks":[8,9],"extra":[10],"mime":[11],"outro":[12,13],"demo":[14],"board":[15,16,17],"cat":[18,19,20,21,22,23],"steal":[24,25,26,27,28,29],"family":[30,31,32,33,34,35],"bonus":[36,37,38,39,40,41],"loss":[42,43,44,45,46,47],"wheel":[48,49,50,51,52,53],"win":[54,55,56,57,58,59],"lose":[60,61,62,63,64,65],"veto":[66],"stake":[67],"final":[68],"end":[69],"draw":[70],"intro":[71,72,73],"judge":[74,75,76],"join":[77,78,79],"pause":[80,81,82],"resume":[83,84,85],"none1":[86,87,88,89,90,91,92,93],"none2":[94,95,96,97,98,99,100,101],"none3":[102,103,104,105,106,107,108,109],"all1":[110,111,112,113,114,115],"all2":[116,117,118,119,120,121],"all3":[122,123,124,125,126,127],"one1":[128,129,130,131,132,133],"one2":[134,135,136,137,138,139],"one3":[140,141,142,143,144,145],"two1":[146,147,148,149,150],"two2":[151,152,153,154,155],"two3":[156,157,158,159,160],"lead":[161,162,163,164,165,166],"run":[167,168,169,170,171,172]};
 
 let mode=['voice','text','off'].find(m=>m===localStorage.getItem('olivierMode'))||'voice';
+let classic=localStorage.getItem('olivierVoice')==='classic';
+function subtitle(id){
+ return !classic&&id===17?'Так… Табло, сука, стой ровно. Третий раунд!':lines[id]
+}
+function voiceButton(){
+ return btn(classic?'Голос · 2.2':'Голос · новый','voiceSwap','','quiet')
+}
 let opening=null,speech=null,screen='',mood='',caption='',artFrame=0;
 let memory;
 function resetComic(){
@@ -198,8 +205,8 @@ function portrait(){
 function openingView(){
  const {i,ids,op,hold}=opening;
  return '<section class="curtain"><div class="spotlight">'+portrait()+'<b>Оливьер</b></div>'+
- '<div class="monologue"><div class="spread"><span class="kicker">'+(i<2?'Добро пожаловать':op==='demo'?'Репетиция':'Как играть')+'</span><small>'+(i+1)+' / '+ids.length+'</small></div>'+
- '<h2>'+esc(lines[ids[i]])+'</h2><div class="beats">'+ids.map((_,j)=>'<i class="'+(j<=i?'lit':'')+'"></i>').join('')+'</div>'+
+ '<div class="monologue"><div class="spread"><span class="kicker">'+(opening.sample?'Проба голоса · Раунд '+(i+1):(i<2?'Добро пожаловать':op==='demo'?'Репетиция':'Как играть'))+'</span><small>'+(i+1)+' / '+ids.length+'</small></div>'+
+ '<h2>'+esc(subtitle(ids[i]))+'</h2><div class="beats">'+ids.map((_,j)=>'<i class="'+(j<=i?'lit':'')+'"></i>').join('')+'</div>'+
  '<div class="row">'+btn('Сначала','speech','first','quiet')+btn(hold?'Продолжить':'Пауза','speech','hold','quiet')+
  btn(i===ids.length-1?(op?'Начать':'В лобби'):'Дальше →','speech','next')+'</div></div></section>'+
  '<footer><p>Оливье на миллион · Новогоднее шоу</p>'+btn(op?'Пропустить вступление →':'В лобби','speech','skip','quiet')+'</footer>'
@@ -215,9 +222,13 @@ function openingCue(action){
   if(o.op)request(o.op);
   return
  }
- mood=o.i<2?'hello':'explain';
+ mood=o.sample?'board':o.i<2?'hello':'explain';
  render();
- if(!o.hold)say(o.ids[o.i],1,0,()=>openingCue('next'))
+ if(!o.hold)playOpening()
+}
+function playOpening(){
+ const {sample,i,ids}=opening;
+ say(ids[i],sample?i+1:1,0,()=>openingCue('next'))
 }
 function stopVoice(){
  const old=speech;speech=null;
@@ -243,23 +254,31 @@ async function say(id,stage,delay=0,done){
  }
  // The text always advances, including when a device has blocked audio.
  speechNow.timeout=setTimeout(end,delay+Math.max(3000,lines[id].length*67+750));
- if(!sound||mode!=='voice'||!audioCtx||audioCtx.state!=='running')return;
+ if(!sound||mode!=='voice'||!audioCtx)return;
+ if(audioCtx.state==='suspended'){
+  try{await audioCtx.resume()}catch{return}
+  if(speech!==speechNow)return
+ }
+ if(audioCtx.state!=='running')return;
  try{
-  const res=await fetch('/voice/'+id,{signal:speechNow.abort.signal});
+  const res=await fetch((classic?'/voice/':'/stage-voice/')+id,{signal:speechNow.abort.signal});
   if(!res.ok)throw Error('voice');
   const bytes=await res.arrayBuffer();
   if(speech!==speechNow)return;
   const src=speechNow.src=audioCtx.createBufferSource();
   const buffer=src.buffer=decodeVoice(bytes,audioCtx);
   const t=audioCtx.currentTime+Math.max(0,(speechNow.start-Date.now())/1000);
-  const rate=[1,1.02,.985,.94][stage];
-  src.playbackRate.value=rate;
-  if(stage===3){
-   // A wobble at the end of the phrase, after the punchline lands.
-   src.playbackRate.setValueAtTime(rate,t+buffer.duration*.75);
-   src.playbackRate.linearRampToValueAtTime(.875,t+buffer.duration)
+  // Each take has its own delivery. The lip movement uses the same clock as the audio.
+  if(classic){
+   const rate=[1,1.02,.985,.94][stage];
+   src.playbackRate.value=rate;
+   speechNow.rate=rate;
+   if(stage===3){
+    src.playbackRate.setValueAtTime(rate,t+buffer.duration*.75);
+    src.playbackRate.linearRampToValueAtTime(.875,t+buffer.duration)
+   }
   }
-  speechNow.at=t;speechNow.rate=rate;speechNow.samples=buffer.getChannelData(0);
+  speechNow.at=t;speechNow.samples=buffer.getChannelData(0);
   src.connect(audioCtx.destination);
   src.onended=()=>{if(speech===speechNow){speechNow.timeout=setTimeout(end,260)}};
   src.start(t);
@@ -271,7 +290,7 @@ function mouth(){
  const a=speech;
  if(!a||Date.now()<a.start)return 0;
  if(!a.samples)return .5+.42*Math.sin(Date.now()*.025);
- let from=Math.floor((audioCtx.currentTime-a.at)*16000*a.rate),power=0;
+ let from=Math.floor((audioCtx.currentTime-a.at)*16000*(a.rate||1)),power=0;
  for(let j=from-400;j<from+320;j+=4)power+=(a.samples[j]||0)**2;
  return Math.min(1,Math.sqrt(power)*.85)
 }
@@ -331,7 +350,7 @@ function react(s){
  if(index==null&&s.demo)index=takes[key][takes[key].length===6&&!/^(one|all)\d$/.test(key)?(s.stage-1)*2:0];
  if(index==null)return;
  if(s.phase==='result')memory.next=s.num+2+Math.floor(Math.random()*2);
- mood=key;caption=lines[index];
+ mood=key;caption=subtitle(index);
  say(index,s.stage,delay)
 }
 function showComic(){
@@ -349,7 +368,7 @@ function animateComic(){
   if(t-last<33)return;
   last=t;
   const still=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const level=S.phase==='lobby'?1:S.phase==='end'||S.kind==='final'||S.phase==='veto'?3:S.stage;
+  const level=opening?.sample?opening.i+1:S.phase==='lobby'?1:S.phase==='end'||S.kind==='final'||S.phase==='veto'?3:S.stage;
   const wait=S.phase==='spin'&&speech&&Date.now()<speech.start;
   drawComic(c,still?0:t/1000,level,still||wait?0:mouth(),wait?'':mood,c.id==='art')
  };

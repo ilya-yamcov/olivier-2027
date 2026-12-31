@@ -138,7 +138,7 @@ function teams(){
 }
 function lobby(){
  if(S.tv)return '<div class="hero"><div class="poster"><div class="kicker">Новогоднее шоу &nbsp; ✦ &nbsp; 2027</div><h1>ОЛИВЬЕ<span>на</span><em>МИЛЛИОН</em></h1><canvas id="art" width="840" height="800"></canvas><div class="cap">3 команды<br>6 игроков</div></div>'+joinPanel()+'</div>'+teams()+
- '<footer><div class="row">'+btn('Вступление','welcome','','quiet')+btn('Репетиция с ботами','demo','','quiet',!!S.users.length)+btn('Правила','rules','','quiet')+btn(speed?'Блиц · кнопка':'Блиц · все','speed','','quiet')+btn('Опросы и числа '+(extras?'✓':'＋'),'extras','',extras?'selected':'quiet')+btn('Пантомима '+(actingOn?'✓':'＋'),'actingOn','',actingOn?'selected':'quiet')+'</div><div class="row"><p>'+S.users.length+' из 6 в сборе</p>'+btn('Начать игру  →','start','','big',S.users.length!==6)+'</div></footer><p class="format">3 × 65 вопросов · 36 сюрпризов, включая Фортуну, в ячейках · финал. Дополнительные конкурсы включаются отдельно.</p>';
+ '<footer><div class="row">'+btn('Вступление','welcome','','quiet')+btn('Проба голоса','sample','','quiet')+btn('Репетиция с ботами','demo','','quiet',!!S.users.length)+btn('Правила','rules','','quiet')+btn(speed?'Блиц · кнопка':'Блиц · все','speed','','quiet')+btn('Опросы и числа '+(extras?'✓':'＋'),'extras','',extras?'selected':'quiet')+btn('Пантомима '+(actingOn?'✓':'＋'),'actingOn','',actingOn?'selected':'quiet')+'</div><div class="row"><p>'+S.users.length+' из 6 в сборе</p>'+btn('Начать игру  →','start','','big',S.users.length!==6)+'</div></footer><p class="format">3 × 65 вопросов · 36 сюрпризов, включая Фортуну, в ячейках · финал. Дополнительные конкурсы включаются отдельно.</p>';
  if(S.id>=0)return '<div class="stage"><div class="kicker">Ты в игре!</div><h2>'+esc(S.users[S.id].name)+'</h2><h3>'+teamName(S.team)+'</h3><p>На связи '+S.users.length+' из 6. Оставь эту вкладку открытой.</p>'+btn('Правила','rules','','quiet')+'</div>';
  if(S.demo)return '<p>Сейчас идёт репетиция на ноутбуке.</p>';
  if(S.phase!=='lobby')return '<div class="stack"><h2>Вернуться в игру</h2><p>Поставьте игру на паузу с ноутбука. Рядом с твоим именем появится код.</p><select id="slot">'+S.users.map((u,i)=>'<option value="'+i+'">'+esc(u.name)+'</option>').join('')+'</select><input id="pin" inputmode="numeric" placeholder="Код из 4 цифр">'+btn('Вернуться','recover')+'</div>';
@@ -240,7 +240,7 @@ function render(changed=false){
  const heading=s.phase==='veto'?'Финал · Вычёркиваем темы':s.kind==='final'?'Финал · '+topic(s.title):s.phase==='board'?'Раунд '+s.stage+' из 3':s.title?'Раунд '+s.stage+' · '+topic(s.title)+(s.kind==='blitz'?' ⚡':''):titles[s.kind]||'';
  const side=s.tv&&mode!=='off'&&caption&&!s.paused&&!['board','veto'].includes(s.phase);
  const hostBadge=!side&&s.tv&&s.phase!=='lobby'&&mode!=='off'?showComic():'';
- let header='<header>'+(hostBadge||'<b>'+(s.demo?'Репетиция':s.phase==='lobby'?'Праздничная студия':'Оливье на миллион')+'</b>')+'<div class="row">'+(s.tv?((opening?'':modeButton())+btn(sound?'Звук вкл':'Без звука','sound','','quiet')+btn('На весь экран','full','','quiet'))+(live?btn(s.paused?'Продолжить':'Пауза','pause','','quiet'):''):s.id>=0?teamName(s.team):'')+'</div></header>';
+ let header='<header>'+(hostBadge||'<b>'+(s.demo?'Репетиция':s.phase==='lobby'?'Праздничная студия':'Оливье на миллион')+'</b>')+'<div class="row">'+(s.tv?(((s.phase==='lobby'||s.paused)&&mode==='voice'?voiceButton():'')+(opening?'':modeButton())+btn(sound?'Звук вкл':'Без звука','sound','','quiet')+btn('На весь экран','full','','quiet'))+(live?btn(s.paused?'Продолжить':'Пауза','pause','','quiet'):''):s.id>=0?teamName(s.team):'')+'</div></header>';
  let body;
  if(s.tv&&opening)body=openingView();
  else if(s.phase==='lobby'||(!s.tv&&s.id<0))body=lobby();
@@ -277,14 +277,23 @@ root.onclick=e=>{
   if(sound&&!opening)cue({...S,phase:'result'});
   if(!sound){silence();stopVoice()}
   render();
-  if(opening&&!opening.hold)say(opening.ids[opening.i],1,0,()=>openingCue('next'));
+  if(opening&&!opening.hold)playOpening();
   return
+ }
+ if(op==='voiceSwap'&&S.tv){
+  classic=!classic;localStorage.setItem('olivierVoice',classic?'classic':'stage');
+  stopVoice();render();if(opening&&!opening.hold)playOpening();return
  }
  if(op==='comic'){
   mode=mode==='voice'?'text':mode==='text'?'off':'voice';
   localStorage.setItem('olivierMode',mode);stopVoice();caption='';mood='';render();return
  }
  if(op==='speech'){openingCue(v);return}
+ if(S.tv&&op==='sample'&&S.phase==='lobby'){
+  if(!sound||mode!=='voice'){toast('Включи «Звук» и выбери «Оливьер · голос»');return}
+  opening={ids:takes.board,i:0,op:'',sample:true};
+  openingCue('first');window.scrollTo(0,0);return
+ }
  if(S.tv&&(op==='welcome'||((op==='start'||op==='demo')&&mode!=='off'))){
   opening={ids:scriptFor(op==='demo'),i:0,op:op==='welcome'?'':op};
   openingCue('first');window.scrollTo(0,0);return
